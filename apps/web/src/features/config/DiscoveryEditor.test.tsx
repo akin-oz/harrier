@@ -193,3 +193,74 @@ test("a draft built from unreadable settings is not saved over a later readable 
   expect(screen.getByText(/Reload the page before saving/)).toBeDefined();
   expect(calls.some((call) => call.method === "PUT")).toBe(false);
 });
+
+const CITIES = "Cities where hybrid and on-site jobs are kept";
+
+function saving() {
+  return stubApi((call) =>
+    call.method === "PUT"
+      ? {
+          status: 200,
+          body: { ...FROM_FILE, source: "store", value: (call.body as { value: unknown }).value },
+        }
+      : undefined,
+  );
+}
+
+test("the office cities are saved one per line and the other keys are kept", async () => {
+  const calls = saving();
+  renderDiscovery({
+    ...FROM_FILE,
+    value: { other_setting: true, turkiye_confirmed_only: true, office_cities: ["Izmir"] },
+  });
+  const user = userEvent.setup();
+  const field = screen.getByLabelText<HTMLTextAreaElement>(CITIES);
+  expect(field.value).toBe("Izmir");
+  await user.type(field, "{enter}{enter}  Ankara ");
+  await user.click(screen.getByRole("button", { name: "Save discovery settings" }));
+
+  await screen.findByText("Saved to the store.");
+  expect(calls.find((call) => call.method === "PUT")?.body).toEqual({
+    value: {
+      other_setting: true,
+      turkiye_confirmed_only: true,
+      office_cities: ["Izmir", "Ankara"],
+    },
+  });
+});
+
+test("clearing the office cities removes the setting", async () => {
+  const calls = saving();
+  renderDiscovery({
+    ...FROM_FILE,
+    value: { apify_scheduled_count: 40, office_cities: ["Izmir"] },
+  });
+  const user = userEvent.setup();
+  await user.clear(screen.getByLabelText(CITIES));
+  await user.click(screen.getByRole("button", { name: "Save discovery settings" }));
+
+  await screen.findByText("Saved to the store.");
+  expect(calls.find((call) => call.method === "PUT")?.body).toEqual({
+    value: { apify_scheduled_count: 40 },
+  });
+});
+
+test("office cities that are not a list of names are not saved as none", async () => {
+  const calls = saving();
+  renderDiscovery({
+    ...FROM_FILE,
+    value: { apify_scheduled_count: 40, office_cities: "Izmir" },
+  });
+  const user = userEvent.setup();
+  const save = screen.getByRole("button", { name: "Save discovery settings" });
+  await user.click(save);
+  expect(screen.getByText(/not a list of names/)).toBeDefined();
+  expect(calls.some((call) => call.method === "PUT")).toBe(false);
+
+  await user.type(screen.getByLabelText(CITIES), "Izmir");
+  await user.click(save);
+  await screen.findByText("Saved to the store.");
+  expect(calls.find((call) => call.method === "PUT")?.body).toEqual({
+    value: { apify_scheduled_count: 40, office_cities: ["Izmir"] },
+  });
+});

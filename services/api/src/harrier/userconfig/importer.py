@@ -31,6 +31,7 @@ from harrier.userconfig.store import (
     ConfigError,
     HoldEntry,
     read_confirmed_only,
+    read_office_cities,
     set_config,
 )
 
@@ -113,6 +114,7 @@ def import_config_files(conn: Connection) -> ConfigImport:
     }
     settings = settings_from_file(DISCOVERY_PATH)
     read_confirmed_only(settings)
+    read_office_cities(settings)
     result = ConfigImport()
     for kind, values in sources.items():
         if not values:

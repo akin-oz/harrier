@@ -2890,11 +2890,12 @@ def _shared_reconsider(conn: Connection) -> tuple[Scope, str, tuple[Scope, ...]]
     from harrier.screening.config import load_candidate_config
     from harrier.screening.policy import (
         confirmed_only_policy_version,
+        office_cities_policy_version,
         policy_version,
         shared_policy_version,
     )
     from harrier.tracks import list_tracks
-    from harrier.userconfig import load_confirmed_only
+    from harrier.userconfig import load_confirmed_only, load_office_cities
 
     industry = default_scope(conn)
     focused_scopes = tuple(
@@ -2906,8 +2907,9 @@ def _shared_reconsider(conn: Connection) -> tuple[Scope, str, tuple[Scope, ...]]
         from harrier.screening.focused import focused_policy_version
 
         policy = shared_policy_version(policy, focused_policy_version(run.gates.document))
-    # The run's own setting is part of what it recorded (spec 169).
+    # The run's own settings are part of what it recorded (specs 169, 171).
     policy = confirmed_only_policy_version(policy, load_confirmed_only(conn))
+    policy = office_cities_policy_version(policy, load_office_cities(conn))
     return industry, policy, focused_scopes
 
 

@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 
@@ -375,16 +375,21 @@ def ownership_demand(job: NormalizedJob, document: ScreeningDocument) -> Demand:
 
 
 def failed_gate(
-    job: NormalizedJob, document: ScreeningDocument, candidate_cfg: CandidateConfig
+    job: NormalizedJob,
+    document: ScreeningDocument,
+    candidate_cfg: CandidateConfig,
+    office_cities: Collection[str],
 ) -> str | None:
     """The first industry gate this posting fails, in the industry order, or
     None. The title rule reads the document's targets; the remote and region
     gate reads the shared candidate configuration's regions, as it does on
-    the industry track."""
+    the industry track, and the same chosen cities (spec 171)."""
     if not title_allowed(job["title"], document.targets_config()):
         return "title"
     regions = candidate_cfg.get("candidate")
-    allowed, reason = remote_region_allowed(job, {"candidate": regions if regions else {}})
+    allowed, reason = remote_region_allowed(
+        job, {"candidate": regions if regions else {}}, office_cities
+    )
     return None if allowed else reason
 
 

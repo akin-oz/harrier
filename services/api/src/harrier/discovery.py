@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import logging
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -56,6 +56,7 @@ from harrier.userconfig import (
     load_confirmed_only,
     load_discovery_settings,
     load_hold_companies,
+    load_office_cities,
     load_search_urls,
 )
 
@@ -174,6 +175,7 @@ def _run_source(
     dry_run: bool,
     extra: dict[str, object],
     confirmed_only: bool,
+    office_cities: Collection[str],
     focused: SharedRun | None = None,
     after_add: Callable[[dict[str, str]], None] | None = None,
 ) -> dict[str, object]:
@@ -200,6 +202,7 @@ def _run_source(
         cache_descriptions=not dry_run,
         focused=focused.gates if focused is not None else None,
         confirmed_only=confirmed_only,
+        office_cities=office_cities,
     )
 
     persisted = 0
@@ -355,6 +358,7 @@ def run_discovery(
     # Read once and before any fetch, so a setting that cannot be read stops
     # the run before a paid source is asked for anything (spec 169).
     confirmed_only = load_confirmed_only(conn)
+    office_cities = load_office_cities(conn)
 
     summaries: list[dict[str, object]] = []
     skipped_sources: list[dict[str, object]] = []
@@ -420,6 +424,7 @@ def run_discovery(
                 dry_run=options.dry_run,
                 focused=focused,
                 confirmed_only=confirmed_only,
+                office_cities=office_cities,
                 extra={"board_urls": board_urls, "board_errors": board_errors},
             )
         )
@@ -450,6 +455,7 @@ def run_discovery(
                     dry_run=options.dry_run,
                     focused=focused,
                     confirmed_only=confirmed_only,
+                    office_cities=office_cities,
                     extra={},
                 )
             )
@@ -506,6 +512,7 @@ def run_discovery(
                         dry_run=options.dry_run,
                         focused=focused,
                         confirmed_only=confirmed_only,
+                        office_cities=office_cities,
                         extra={"count": count, "dataset_files": options.dataset_files},
                         after_add=posters,
                     )
@@ -540,6 +547,7 @@ def run_discovery(
                 dry_run=options.dry_run,
                 focused=focused,
                 confirmed_only=confirmed_only,
+                office_cities=office_cities,
                 extra={"input_files": options.wellfound_files},
             )
         )
@@ -558,6 +566,7 @@ def run_discovery(
                 dry_run=options.dry_run,
                 focused=focused,
                 confirmed_only=confirmed_only,
+                office_cities=office_cities,
                 extra={"input_files": options.wttj_files},
             )
         )

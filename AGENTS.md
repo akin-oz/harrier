@@ -102,6 +102,9 @@ rewrite. Changing any of them requires an explicit spec.
   through an EU legal entity. The one exception is the owner's
   `turkiye_confirmed_only` discovery setting (spec 169), off by default: while
   it is on, only a posting whose Türkiye eligibility is `confirmed` is added.
+  The one exception to the hybrid and onsite rejection is the owner's
+  `office_cities` discovery setting (spec 171), empty by default: a posting
+  whose location names one of those cities need not be remote.
   An academic track's region scope is the
   `countries` of its search entry, applied by its source (spec 097).
 - **Nothing auto-sends.** Outreach, applications, and emails are drafted; a human
@@ -1009,6 +1012,9 @@ rewrite. Changing any of them requires an explicit spec.
   through an EU legal entity. The one exception is the owner's
   `turkiye_confirmed_only` discovery setting (spec 169), off by default: while
   it is on, only a posting whose Türkiye eligibility is `confirmed` is added.
+  The one exception to the hybrid and onsite rejection is the owner's
+  `office_cities` discovery setting (spec 171), empty by default: a posting
+  whose location names one of those cities need not be remote.
   An academic track's region scope is the
   `countries` of its search entry, applied by its source (spec 097).
 - **Nothing auto-sends.** Outreach, applications, and emails are drafted; a human

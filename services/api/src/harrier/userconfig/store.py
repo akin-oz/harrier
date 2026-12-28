@@ -57,6 +57,10 @@ SCHEDULE_FIELDS = ("jobs", "timezone")
 # (spec 169).
 TURKIYE_CONFIRMED_ONLY = "turkiye_confirmed_only"
 
+# The `discovery` setting naming the cities whose hybrid and on-site postings
+# are kept (spec 171).
+OFFICE_CITIES = "office_cities"
+
 
 def kinds_for(conn: Connection) -> tuple[str, ...]:
     """The kinds `conn`'s store holds: every kind, and on Postgres the
@@ -121,6 +125,25 @@ def read_confirmed_only(settings: dict[str, object]) -> bool:
             f"got {type(value).__name__}"
         )
     return value
+
+
+def read_office_cities(settings: dict[str, object]) -> tuple[str, ...]:
+    """`office_cities` from the discovery settings, none when absent.
+
+    A value of another shape is refused, never read as no city. The message
+    names the key and never the value: a city says where the owner lives
+    (spec 171). An entry with no letter could match any punctuation.
+    """
+    value = settings.get(OFFICE_CITIES, [])
+    message = f"{DISCOVERY}.{OFFICE_CITIES} must be a list of city names"
+    if not isinstance(value, list):
+        raise ConfigError(message)
+    cities: list[str] = []
+    for item in cast("list[object]", value):
+        if not isinstance(item, str) or not any(char.isalpha() for char in item):
+            raise ConfigError(message)
+        cities.append(item.strip())
+    return tuple(cities)
 
 
 def _validate_holds(items: list[object]) -> list[HoldEntry]:
@@ -250,6 +273,7 @@ def _validate(
             raise ConfigError(f"{kind} must be a JSON object, got {type(value).__name__}")
         settings = cast("dict[str, object]", value)
         read_confirmed_only(settings)
+        read_office_cities(settings)
         return settings
     if not isinstance(value, list):
         raise ConfigError(f"{kind} must be a JSON list, got {type(value).__name__}")

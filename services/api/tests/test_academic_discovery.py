@@ -63,6 +63,7 @@ from harrier.tracks import Scope, default_scope, resolve_scope
 from harrier.userconfig.store import (
     ACADEMIC_SEARCHES,
     DISCOVERY,
+    OFFICE_CITIES,
     TURKIYE_CONFIRMED_ONLY,
     ConfigError,
     get_config,
@@ -1712,3 +1713,13 @@ def test_an_academic_run_ignores_the_confirmed_only_setting(track: str, tmp_path
         set_config(conn, DISCOVERY, {TURKIYE_CONFIRMED_ONLY: True})
     summary = discover(tmp_path, [item(1)])
     assert len(rows()) == 1, summary
+
+
+def test_an_academic_run_ignores_the_office_cities(track: str, tmp_path: Path) -> None:
+    """An academic posting is on-site by nature, and its region is its search
+    entry's `countries`, so a chosen city changes nothing (spec 171)."""
+    with closing(connect()) as conn:
+        set_config(conn, DISCOVERY, {OFFICE_CITIES: ["Exampleton"]})
+    summary = discover(tmp_path, [item(1)])
+    assert len(rows()) == 1, summary
+    assert summary["policy_version"] == _version()

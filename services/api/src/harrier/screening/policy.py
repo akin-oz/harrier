@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Collection
 from typing import Any, cast
 
 from harrier.screening import rules
@@ -175,6 +176,23 @@ def shared_policy_version(industry: str, focused: str) -> str:
     policy makes the decision stale and `reconsider` can reopen it. Without a
     configured focused track the industry version is recorded unchanged."""
     payload = {"industry": industry, "focused": focused}
+    encoded = json.dumps(payload, sort_keys=True, ensure_ascii=True)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()[:VERSION_LENGTH]
+
+
+def office_cities_policy_version(base: str, office_cities: Collection[str]) -> str:
+    """The version a discovery run records when it keeps office postings in
+    chosen cities (spec 171).
+
+    With no city it is `base` unchanged, so no stored decision moves. The
+    cities are folded, sorted and made unique, so only a change in which
+    cities match changes it. A digest, so no city can be read from it.
+    """
+    if not office_cities:
+        return base
+    from harrier.screening.rules import fold_city
+
+    payload = {"base": base, "office_cities": sorted({fold_city(city) for city in office_cities})}
     encoded = json.dumps(payload, sort_keys=True, ensure_ascii=True)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()[:VERSION_LENGTH]
 

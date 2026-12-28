@@ -6,6 +6,7 @@ import type { ConfigEntry } from "./useKindEditor";
 
 const COUNT = "apify_scheduled_count";
 const CONFIRMED_ONLY = "turkiye_confirmed_only";
+const OFFICE_CITIES = "office_cities";
 
 // The bound `harrier.discovery.APIFY_MAX_COUNT` applies where the count is
 // read (spec 035). The store accepts any object for this kind and clamps on
@@ -24,6 +25,10 @@ interface DiscoveryDraft {
   // Null is a value that is neither true nor false: a run refuses it, so it is
   // never shown or saved as off.
   confirmedOnly: boolean | null;
+  // The cities whose hybrid and on-site postings are kept (spec 171), one per
+  // line. Null is a value that is not a list of names: a run refuses it, so it
+  // is never shown or saved as no city.
+  officeCities: string | null;
   // Every other setting, kept as it is. A key beginning with `_` is a note
   // for a reader of the file, not a setting, and `harrier config import`
   // drops it for the same reason.
@@ -37,7 +42,8 @@ function toDraft(value: unknown): DiscoveryDraft {
       : {};
   const others: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(settings)) {
-    if (key !== COUNT && key !== CONFIRMED_ONLY && !key.startsWith("_")) others[key] = item;
+    if (key !== COUNT && key !== CONFIRMED_ONLY && key !== OFFICE_CITIES && !key.startsWith("_"))
+      others[key] = item;
   }
   const count = settings[COUNT];
   const confirmedOnly = CONFIRMED_ONLY in settings ? settings[CONFIRMED_ONLY] : false;
@@ -45,16 +51,31 @@ function toDraft(value: unknown): DiscoveryDraft {
     unread: value === null,
     count: typeof count === "number" ? String(count) : "",
     confirmedOnly: typeof confirmedOnly === "boolean" ? confirmedOnly : null,
+    officeCities: citiesText(OFFICE_CITIES in settings ? settings[OFFICE_CITIES] : []),
     others,
   };
 }
 
+function citiesText(value: unknown): string | null {
+  if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) return null;
+  return value.join("\n");
+}
+
+function cityNames(text: string): string[] {
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+}
+
 function fromDraft(draft: DiscoveryDraft): unknown {
   const text = draft.count.trim();
+  const cities = cityNames(draft.officeCities ?? "");
   return {
     ...draft.others,
     ...(text === "" ? {} : { [COUNT]: Number(text) }),
     ...(draft.confirmedOnly ? { [CONFIRMED_ONLY]: true } : {}),
+    ...(cities.length > 0 ? { [OFFICE_CITIES]: cities } : {}),
   };
 }
 
@@ -70,6 +91,9 @@ function problem(entry: ConfigEntry, draft: DiscoveryDraft): string | null {
   if (draft.confirmedOnly === null) {
     return "The Türkiye setting is neither true nor false. Tick its box for on, or tick and clear it for off.";
   }
+  if (draft.officeCities === null) {
+    return "The stored cities are not a list of names. Type the cities again, or reset to the file.";
+  }
   return countProblem(draft.count);
 }
 
@@ -84,12 +108,15 @@ function countProblem(count: string): string | null {
 }
 
 /** The discovery settings: the scheduled Apify count, bounded (spec 035), and
- * whether only postings confirmed for Türkiye are added (spec 169). */
+ * whether only postings confirmed for Türkiye are added (spec 169), and the
+ * cities whose hybrid and on-site postings are kept (spec 171). */
 export function DiscoveryEditor({ entry }: { entry: ConfigEntry }) {
   const fieldId = useId();
   const helpId = useId();
   const confirmedId = useId();
   const confirmedHelpId = useId();
+  const citiesId = useId();
+  const citiesHelpId = useId();
   const editor = useKindEditor(entry, toDraft, fromDraft);
   const invalid = countProblem(editor.draft.count);
   const blocked = problem(editor.current, editor.draft);
@@ -147,6 +174,26 @@ export function DiscoveryEditor({ entry }: { entry: ConfigEntry }) {
           {editor.draft.confirmedOnly === null && "The value in use is not valid. "}
           Confirmed means the posting&apos;s location names Türkiye. It does not say who the
           employer is. Jobs you add by hand are not affected.
+        </span>
+      </div>
+      <div className="config-field">
+        <label className="config-field__label" htmlFor={citiesId}>
+          Cities where hybrid and on-site jobs are kept
+        </label>
+        <textarea
+          id={citiesId}
+          className="config-field__lines"
+          rows={3}
+          value={editor.draft.officeCities ?? ""}
+          aria-invalid={editor.draft.officeCities === null}
+          aria-describedby={citiesHelpId}
+          onChange={(event) => {
+            editor.setDraft({ ...editor.draft, officeCities: event.target.value });
+          }}
+        />
+        <span id={citiesHelpId} className="config-field__help">
+          One city per line. Empty keeps remote jobs only. A job counts when its location names the
+          city, so a location that names only a district needs its own line.
         </span>
       </div>
       {kept.length > 0 && (

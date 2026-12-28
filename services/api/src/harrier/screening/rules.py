@@ -8,6 +8,7 @@ positives that were fought and fixed; do not "clean them up".
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
 from typing import Any, cast
 
 from harrier.screening.normalized import NormalizedJob, normalize
@@ -449,7 +450,29 @@ GATE_ORDER: tuple[tuple[str, str], ...] = (
 )
 
 
-def remote_region_allowed(job: NormalizedJob, candidate_cfg: CandidateConfig) -> tuple[bool, str]:
+# The reason a posting passes this gate because of its city (spec 171). The
+# pipeline reads it back: such a posting needs no remote declaration.
+OFFICE_CITY_REASON = "office in a chosen city"
+
+
+def fold_city(text: str) -> str:
+    """A place name for matching: case, accents, the Turkish dotless i and
+    repeated spaces ignored, so either spelling of a city reads alike."""
+    return re.sub(r"\s+", " ", fold_text(text).replace("\u0131", "i")).strip()
+
+
+def location_names_city(segment: str, office_cities: Collection[str]) -> bool:
+    folded = fold_city(segment)
+    return any(contains_word(folded, fold_city(city)) for city in office_cities)
+
+
+def remote_region_allowed(
+    job: NormalizedJob,
+    candidate_cfg: CandidateConfig,
+    office_cities: Collection[str] = (),
+) -> tuple[bool, str]:
+    """`office_cities` are the cities whose hybrid and on-site postings are
+    kept (spec 171). Only the location field is asked for one."""
     title = normalize(job["title"])
     location = normalize(job["location"])
     description = normalize(job["description"])
@@ -466,17 +489,26 @@ def remote_region_allowed(job: NormalizedJob, candidate_cfg: CandidateConfig) ->
     # invariant calls a positive signal cannot read as a hybrid marker.
     segments = split_locations(location)
     if segments:
+        office_segments = [
+            segment for segment in segments if location_names_city(segment, office_cities)
+        ]
         remote_segments = [segment for segment in segments if location_is_remote(segment)]
-        if not remote_segments:
+        if not remote_segments and not office_segments:
             return False, "location says hybrid/on-site"
-        if not any(location_is_in_region(segment) for segment in remote_segments):
+        if not any(location_is_in_region(s) for s in [*remote_segments, *office_segments]):
             return False, "region looks non-EMEA"
+        in_office_city = any(location_is_in_region(segment) for segment in office_segments)
+    else:
+        in_office_city = False
 
     # The title carries the unambiguous names only. A bare "us" is not among
     # them: it is a word that appears in ordinary titles, and the location
     # check above already covers the real shapes.
     if any(contains_word(title, token) for token in REGION_NEGATIVE_HINTS):
         return False, "region looks non-EMEA"
+
+    if in_office_city:
+        return True, OFFICE_CITY_REASON
 
     # An explicit signal from the source outranks text matching. Only one
     # source's signal used to be consulted, so a posting from a board that
