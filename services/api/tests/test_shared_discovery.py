@@ -446,6 +446,22 @@ def test_the_gate_covers_a_focused_placement(shared: Path, monkeypatch: pytest.M
     assert rows(None) == {}
 
 
+def test_reconsider_agrees_with_a_gated_shared_run(
+    shared: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The shared version and the setting are combined in one order by both,
+    or every gate rejection would be reopened each time."""
+    keep_only_confirmed()
+    discover(monkeypatch, [posting("Silent Studio", "Junior Frontend Developer")])
+    assert [entry.reason for entry in seen().values()] == ["turkiye_not_confirmed"]
+    capsys.readouterr()
+    assert main(["reconsider", "--source", "remoteok", "--apply"]) == 0
+    assert "nothing is eligible to clear" in capsys.readouterr().out
+    keep_only_confirmed(False)
+    assert main(["reconsider", "--source", "remoteok", "--apply"]) == 0
+    assert "1 cleared" in capsys.readouterr().out
+
+
 def test_the_setting_moves_the_policy_version(monkeypatch: pytest.MonkeyPatch) -> None:
     from harrier.screening import eligibility
 

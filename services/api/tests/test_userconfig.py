@@ -41,6 +41,7 @@ from harrier.userconfig import (
     load_search_urls,
     set_config,
 )
+from harrier.userconfig.importer import import_config_files
 from harrier_api.app import create_app
 from harrier_cli.main import main
 
@@ -365,6 +366,23 @@ def test_import_round_trips_the_current_files(db: Connection, tmp_path: Path) ->
         assert load_discovery_settings(fresh) == {"apify_scheduled_count": 50}
     finally:
         fresh.close()
+
+
+def test_a_bad_confirmed_only_value_refuses_the_whole_import(
+    db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The settings are stored last, so a refusal there would come after the
+    other kinds were replaced (spec 169)."""
+    monkeypatch.chdir(tmp_path)
+    config = tmp_path / "config"
+    config.mkdir()
+    (config / "feeds.txt").write_text("\n".join(EXAMPLE_FEEDS) + "\n", encoding="utf-8")
+    (config / "discovery.json").write_text(
+        json.dumps({"turkiye_confirmed_only": "true"}), encoding="utf-8"
+    )
+    with pytest.raises(ConfigError, match="turkiye_confirmed_only"):
+        import_config_files(db)
+    assert list_config(db) == []
 
 
 @pytest.mark.sqlite_only("drives the CLI, which refuses a Postgres URL until spec 127")
