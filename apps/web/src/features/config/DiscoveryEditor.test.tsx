@@ -168,3 +168,28 @@ test("settings that could not be read are not replaced by a save", async () => {
   expect(screen.getByText(/saving would replace all of them/)).toBeDefined();
   expect(calls.some((call) => call.method === "PUT")).toBe(false);
 });
+
+test("a draft built from unreadable settings is not saved over a later readable value", async () => {
+  const calls = stubApi(() => undefined);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const editor = (entry: ConfigEntry) => (
+    <QueryClientProvider client={client}>
+      <DiscoveryEditor entry={entry} />
+    </QueryClientProvider>
+  );
+  const view = render(
+    editor({ ...FROM_FILE, source: "store", value: null, error: "not valid JSON" }),
+  );
+  // The row was corrected elsewhere, and a refetch brings it.
+  view.rerender(
+    editor({
+      ...FROM_FILE,
+      source: "store",
+      value: { apify_scheduled_count: 40, turkiye_confirmed_only: true },
+    }),
+  );
+  await userEvent.setup().click(screen.getByRole("button", { name: "Save discovery settings" }));
+
+  expect(screen.getByText(/Reload the page before saving/)).toBeDefined();
+  expect(calls.some((call) => call.method === "PUT")).toBe(false);
+});

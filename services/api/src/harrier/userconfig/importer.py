@@ -30,6 +30,7 @@ from harrier.userconfig.store import (
     LINKEDIN_SEARCHES,
     ConfigError,
     HoldEntry,
+    read_confirmed_only,
     set_config,
 )
 
@@ -100,7 +101,9 @@ def import_config_files(conn: Connection) -> ConfigImport:
     """Read each committed or local file once into the store.
 
     Every line file is read before anything is stored, so a malformed hold
-    date refuses the whole import rather than half of it (spec 052). Raises
+    date refuses the whole import rather than half of it (spec 052). The
+    discovery settings are read and checked first for the same reason, now
+    that the store can refuse one (spec 169). Raises
     `ConfigError` for that, and for any value the store refuses.
     """
     sources: dict[str, list[str] | list[HoldEntry]] = {
@@ -108,6 +111,8 @@ def import_config_files(conn: Connection) -> ConfigImport:
         LINKEDIN_SEARCHES: _read(SEARCH_URLS_PATH, read_line_config),
         COMPANY_HOLDS: _read(HOLDS_PATH, read_hold_file_raw),
     }
+    settings = settings_from_file(DISCOVERY_PATH)
+    read_confirmed_only(settings)
     result = ConfigImport()
     for kind, values in sources.items():
         if not values:
@@ -125,7 +130,6 @@ def import_config_files(conn: Connection) -> ConfigImport:
         result.imported.append(entry)
         result.report.append(entry.line())
         result.report.extend(dropped)
-    settings = settings_from_file(DISCOVERY_PATH)
     if settings:
         set_config(conn, DISCOVERY, settings)
         entry = ImportedKind(kind=DISCOVERY, count=len(settings), unit=SETTINGS)

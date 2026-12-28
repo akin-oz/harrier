@@ -25,6 +25,7 @@ from harrier.screening.linkedin import (
 from harrier.screening.normalized import NormalizedJob
 from harrier.screening.pipeline import (
     LINKEDIN_PAGE_REASON,
+    NOT_CONFIRMED_REASON,
     TrackerIndexes,
     screen_jobs,
 )
@@ -292,3 +293,24 @@ def test_the_page_verdict_runs_after_the_cheap_gates() -> None:
     result = _screen_one(job, verifier)
     assert calls == []
     assert result.rejected_counts == {"title": 1}
+
+
+def test_a_posting_the_confirmed_gate_rejects_is_not_counted_unverified() -> None:
+    """The count is of postings kept with no page verdict (specs 055, 169)."""
+    job = build_job(
+        location="Remote",
+        remote_signal="linkedin_search",
+        url="https://www.linkedin.com/jobs/view/444",
+    )
+    result = screen_jobs(
+        [job],
+        candidate_cfg=candidate_cfg(),
+        hold_companies=set(),
+        indexes=TrackerIndexes(),
+        source_seen={},
+        cache_descriptions=False,
+        linkedin_page_verifier=_always(VERDICT_UNKNOWN),
+        confirmed_only=True,
+    )
+    assert result.rejected_counts == {NOT_CONFIRMED_REASON: 1}
+    assert result.linkedin_unverified == 0
