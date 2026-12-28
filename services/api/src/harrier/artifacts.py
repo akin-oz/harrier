@@ -20,7 +20,7 @@ from harrier.connection import Connection
 from harrier.filestore import is_present, key_name
 from harrier.offers.evaluate import report_key_for
 from harrier.resume.content import ResumeBundleError, load_bundle
-from harrier.resume.tailor import resume_keys_for
+from harrier.resume.tailor import languages_for, resume_keys_for
 from harrier.resume.turkish import TURKISH_TRACK_KINDS
 from harrier.resume.wording import Language
 from harrier.tracker import get_job
@@ -108,12 +108,9 @@ def _resume_keys(
         bundle = load_bundle(conn, scope)
     except ResumeBundleError:
         return None
-    languages: tuple[Language, ...] = (
-        ("en", "tr") if scope.track.kind in TURKISH_TRACK_KINDS else ("en",)
-    )
     return {
         language: resume_keys_for(bundle.name, company, role, language=language)
-        for language in languages
+        for language in languages_for(scope.track.kind)
     }
 
 

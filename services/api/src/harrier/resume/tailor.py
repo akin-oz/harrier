@@ -31,8 +31,13 @@ from harrier.resume.plan import (
     validate_content_plan,
     with_confirmed_skills,
 )
-from harrier.resume.turkish import TurkishWording, load_turkish, refuse_kind
-from harrier.resume.wording import ENGLISH, Language, Wording
+from harrier.resume.turkish import (
+    TURKISH_TRACK_KINDS,
+    TurkishWording,
+    load_turkish,
+    refuse_kind,
+)
+from harrier.resume.wording import ENGLISH, LANGUAGES, Language, Wording
 from harrier.tracker import get_job, set_status
 from harrier.tracks import AI_CV_SECTION, Scope, rules_for
 
@@ -55,6 +60,12 @@ class TailorResult:
 RESUMES = "resumes"
 
 
+def languages_for(kind: str) -> tuple[Language, ...]:
+    """The languages a track kind's resume can be in. The listing and the
+    import both ask here, so neither names a file the other cannot find."""
+    return LANGUAGES if kind in TURKISH_TRACK_KINDS else ("en",)
+
+
 def resume_keys_for(
     candidate_name: str,
     company: str,
@@ -70,12 +81,13 @@ def resume_keys_for(
     disagree about where it is (spec 047). Duplicating the slug in the reader
     is the second implementation the spec forbids.
 
-    A Turkish run's names end in `-tr`, so neither language replaces the
-    other's files (spec 170).
+    A Turkish run's names end in `--tr` (spec 170). `slugify` never leaves
+    two hyphens together, so no English name can be a Turkish one, whatever
+    the role is called.
     """
     slug = slugify(f"{candidate_name}-{company}-{role}")
     if language != "en":
-        slug = f"{slug}-{language}"
+        slug = f"{slug}--{language}"
     return {
         "markdown": join_key(prefix, f"{slug}.md"),
         "html": join_key(prefix, f"{slug}.html"),

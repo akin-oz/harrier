@@ -767,7 +767,12 @@ def _cmd_profile_translate_resume(args: argparse.Namespace) -> int:
     print(f"wrote {path}: {draft.kept} approved pair(s) kept, {draft.drafted} drafted")
     if draft.drafted:
         print('read each drafted line, correct it, and remove its "draft" mark')
-    print(f"then run {STORE_COMMAND}")
+    store = STORE_COMMAND
+    if _account_owner is not None:
+        # `--owner` holds for one command, so the next one needs it as well. A
+        # placeholder: the id is not printed.
+        store = store.replace("harrier ", "harrier --owner <user id> ", 1)
+    print(f"then run {store}")
     return 0
 
 

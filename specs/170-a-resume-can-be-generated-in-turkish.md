@@ -116,11 +116,11 @@ printed as its approved translation.
 
 ### Files
 
-A Turkish run's file names end in `-tr` before the extension, so the two
-languages of one job sit side by side and neither replaces the other. The
-Apply page lists both and names the language. A file with no language choice,
-such as a cover letter, has a null `language`. The tracker status moves as it
-does for an English run.
+A Turkish run's file names end in `--tr` before the extension. An English name
+never holds two hyphens together, so the two languages of one job sit side by
+side and neither replaces another resume. The Apply page lists both and names
+the language. A file with no language choice, such as a cover letter, has a
+null `language`. The tracker status moves as it does for an English run.
 
 ## Failure modes
 
@@ -177,9 +177,6 @@ only the candidate's stored text is printed.
 
 - CI has no Chromium and no `pdftotext`, so the test that reads the letters
   back out of a PDF skips there. It runs only on a machine that has both.
-- The `-tr` ending is part of the file name. A company's English resume for a
-  role whose title ends in "TR" would share a name with its Turkish resume
-  for the same role without it.
 - With `AI_PROVIDER=claude-cli`, the CLI runs in the current directory and
   loads its project hooks. In a checkout of this repository a hook can
   replace the answer; the command then fails and writes no file, and running
@@ -193,6 +190,11 @@ served" and a hosted account's own document need them. The document's
 placeholders, the full-stack title, the schools, and the draft command's
 handling of tracks and existing files were unstated and are now in
 "Behavior".
+
+The file ending is `--tr`, not the `-tr` first approved: with one hyphen, an
+English resume for a role ending in "TR" shared its name with the Turkish
+resume for the role without it, and each replaced the other
+(`services/api/tests/test_turkish_resume.py::test_a_role_ending_in_tr_keeps_its_own_files`).
 
 ## Out of scope
 

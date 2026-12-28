@@ -54,8 +54,12 @@ _MONTHS = ("Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki
 _ONGOING = "Halen"
 
 # "10 yıl", "10+ yıllık", "10 yılı aşkın". A calendar year ("2024 yılında"),
-# a percentage ("%30 yıllık") and stars ("5 yıldız") count no years.
-_YEAR_COUNT = re.compile(r"(?<![\d%])(\d{1,3})\s*\+?\s*(?:y[ıiIİ]l(?!d[ıi]z)|sene)", re.IGNORECASE)
+# a percentage ("%30 yıllık") and stars ("5 yıldız") count no years. A decimal
+# ("1,5 yıllık") is read whole and counts its full years.
+_YEAR_COUNT = re.compile(
+    r"(?<![\d%])(?<!\d[.,])(\d{1,3})(?:[.,]\d+)?\s*\+?\s*(?:y[ıiIİ]l(?!d[ıi]z)|sene)",
+    re.IGNORECASE,
+)
 _DECADES = re.compile(r"\bonlarca\s+(?:y[ıiIİ]l|sene)", re.IGNORECASE)
 
 
@@ -213,7 +217,8 @@ class MissingTranslationError(ValueError):
         super().__init__(
             f"{count} line(s) of this resume have no approved Turkish translation; "
             f"draft them with {DRAFT_COMMAND}, correct the file, "
-            f"then store it with {STORE_COMMAND}"
+            f"then store it with {STORE_COMMAND} "
+            "(for a hosted account, --owner <user id> before profile in both)"
         )
 
 

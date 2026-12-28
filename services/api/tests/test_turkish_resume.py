@@ -26,6 +26,7 @@ from resume_support import REPO_ROOT, example_documents, store_documents
 
 import harrier.resume.tailor as tailor_module
 import harrier.resume.translate as translate_module
+import harrier_cli.main as main_module
 from harrier.connection import Connection
 from harrier.db import connect
 from harrier.llm import LLMClientError
@@ -43,6 +44,7 @@ from harrier.resume.turkish import (
     profile_source,
     required_texts,
 )
+from harrier.resume.wording import Language
 from harrier.screening.descriptions import save_description_cache
 from harrier.tracker import add_job, get_job
 from harrier.tracks import Scope, add_track, default_scope, resolve_scope
@@ -103,14 +105,14 @@ def fake_render(html_text: str, pdf_path: Path) -> None:
     pdf_path.write_bytes(b"%PDF-1.4 " + html_text.encode("utf-8"))
 
 
-def a_job(conn: Connection, scope: Scope) -> int:
+def a_job(conn: Connection, scope: Scope, title: str = "Frontend Developer") -> int:
     url = f"https://jobs.example.com/{scope.track.slug}"
     save_description_cache(url, POSTING)
     return add_job(
         conn,
         {
             "company": "Example Studio",
-            "title": "Frontend Developer",
+            "title": title,
             "url": url,
             "source": "manual",
             "status": "shortlisted",
@@ -335,6 +337,9 @@ def test_the_english_never_claim_list_reads_the_turkish_text(db: Connection) -> 
         ("2024 yılında başladı", []),
         ("%30 yıllık artış", []),
         ("5 yıldızlı uygulama", []),
+        ("1,5 yıllık proje", [1]),
+        ("1.5 yıl", [1]),
+        ("40,5 yıllık deneyim", [40]),
         ("20 years", [20]),
     ],
 )
@@ -464,7 +469,7 @@ def test_both_languages_are_served(db: Connection) -> None:
     english = tailor(db, scope, job_id, "en")
     turkish = tailor(db, scope, job_id)
     assert english.pdf_path != turkish.pdf_path
-    assert turkish.pdf_path.name == f"{english.pdf_path.stem}-tr.pdf"
+    assert turkish.pdf_path.name == f"{english.pdf_path.stem}--tr.pdf"
     assert english.pdf_path.exists()
 
     client = TestClient(create_app())
@@ -479,6 +484,60 @@ def test_both_languages_are_served(db: Connection) -> None:
         served = client.get(f"/apply/{job_id}/artifacts/{kind}", headers=auth())
         assert served.content == result.pdf_path.read_bytes()
     assert rows["cover-letter-pdf"]["language"] is None
+
+
+def test_a_role_ending_in_tr_keeps_its_own_files() -> None:
+    names = ("Deniz Örnek", "Example Studio")
+    english = tailor_module.resume_keys_for(*names, "Frontend Developer TR")
+    turkish = tailor_module.resume_keys_for(*names, "Frontend Developer", language="tr")
+    assert not set(english.values()) & set(turkish.values())
+
+
+def test_an_import_knows_only_the_languages_a_kind_has(
+    db: Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import harrier.artifactimport as import_module
+
+    # An academic bundle is not what is tested; its name is all this reads.
+    bundle = load_bundle(db, default_scope(db))
+    monkeypatch.setattr(import_module, "load_bundle", lambda conn, scope: bundle)
+    add_track(db, "phd", "academic", "PhD calls")
+    a_job(db, resolve_scope(db, "phd"), "Research Fellow")
+    a_job(db, default_scope(db))
+    keys = import_module.account_names(db).keys
+
+    def held(role: str, language: Language) -> bool:
+        named = tailor_module.resume_keys_for(
+            bundle.name, "Example Studio", role, language=language
+        )
+        return set(named.values()) <= keys
+
+    assert held("Frontend Developer", "en") and held("Frontend Developer", "tr")
+    assert held("Research Fellow", "en")
+    assert not held("Research Fellow", "tr")
+
+
+@pytest.mark.parametrize("owner", [None, "11111111-1111-4111-8111-111111111111"])
+def test_the_next_command_keeps_the_account(
+    db: Connection,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    owner: str | None,
+) -> None:
+    db.close()
+
+    def generate(prompt: str, payload: str) -> str:
+        return payload
+
+    monkeypatch.setattr(translate_module, "generate_text", generate)
+    monkeypatch.setattr(main_module, "_open_store", connect)
+    monkeypatch.setattr(main_module, "_account_owner", owner)
+    assert main(["profile", "translate-resume", "--out", str(tmp_path / "draft.json")]) == 0
+    printed = capsys.readouterr().out
+    chosen = "harrier --owner <user id> profile" if owner else "harrier profile"
+    assert f"then run {chosen} put resume_turkish --file PATH" in printed
+    assert owner is None or owner not in printed
 
 
 def test_the_command_line_passes_the_language(
