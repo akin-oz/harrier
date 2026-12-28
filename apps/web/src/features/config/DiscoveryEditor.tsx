@@ -15,6 +15,10 @@ export const APIFY_MIN_COUNT = 1;
 export const APIFY_MAX_COUNT = 500;
 
 interface DiscoveryDraft {
+  // The value this draft was built from could not be read, so the draft is
+  // empty rather than a copy. It stays true if a readable value arrives later,
+  // because the draft is not rebuilt then.
+  unread: boolean;
   count: string;
   // Only postings confirmed for Türkiye are added (spec 169). Absent is off.
   // Null is a value that is neither true nor false: a run refuses it, so it is
@@ -38,6 +42,7 @@ function toDraft(value: unknown): DiscoveryDraft {
   const count = settings[COUNT];
   const confirmedOnly = CONFIRMED_ONLY in settings ? settings[CONFIRMED_ONLY] : false;
   return {
+    unread: value === null,
     count: typeof count === "number" ? String(count) : "",
     confirmedOnly: typeof confirmedOnly === "boolean" ? confirmedOnly : null,
     others,
@@ -59,8 +64,11 @@ function problem(entry: ConfigEntry, draft: DiscoveryDraft): string | null {
   if (entry.error !== null) {
     return "The stored settings could not be read, and saving would replace all of them. Reset to the file first.";
   }
+  if (draft.unread) {
+    return "The stored settings changed after this page read them. Reload the page before saving.";
+  }
   if (draft.confirmedOnly === null) {
-    return "The Türkiye setting is neither true nor false. Tick or clear its box before saving.";
+    return "The Türkiye setting is neither true nor false. Tick its box for on, or tick and clear it for off.";
   }
   return countProblem(draft.count);
 }
@@ -136,6 +144,7 @@ export function DiscoveryEditor({ entry }: { entry: ConfigEntry }) {
           Only add postings confirmed for Türkiye
         </label>
         <span id={confirmedHelpId} className="config-field__help">
+          {editor.draft.confirmedOnly === null && "The value in use is not valid. "}
           Confirmed means the posting&apos;s location names Türkiye. It does not say who the
           employer is. Jobs you add by hand are not affected.
         </span>
