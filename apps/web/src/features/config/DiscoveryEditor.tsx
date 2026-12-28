@@ -17,7 +17,9 @@ export const APIFY_MAX_COUNT = 500;
 interface DiscoveryDraft {
   count: string;
   // Only postings confirmed for Türkiye are added (spec 169). Absent is off.
-  confirmedOnly: boolean;
+  // Null is a value that is neither true nor false: a run refuses it, so it is
+  // never shown or saved as off.
+  confirmedOnly: boolean | null;
   // Every other setting, kept as it is. A key beginning with `_` is a note
   // for a reader of the file, not a setting, and `harrier config import`
   // drops it for the same reason.
@@ -34,9 +36,10 @@ function toDraft(value: unknown): DiscoveryDraft {
     if (key !== COUNT && key !== CONFIRMED_ONLY && !key.startsWith("_")) others[key] = item;
   }
   const count = settings[COUNT];
+  const confirmedOnly = CONFIRMED_ONLY in settings ? settings[CONFIRMED_ONLY] : false;
   return {
     count: typeof count === "number" ? String(count) : "",
-    confirmedOnly: settings[CONFIRMED_ONLY] === true,
+    confirmedOnly: typeof confirmedOnly === "boolean" ? confirmedOnly : null,
     others,
   };
 }
@@ -50,7 +53,19 @@ function fromDraft(draft: DiscoveryDraft): unknown {
   };
 }
 
-function problem(count: string): string | null {
+function problem(entry: ConfigEntry, draft: DiscoveryDraft): string | null {
+  // The draft of a value that could not be read is empty, so saving it would
+  // delete the settings beside the bad one.
+  if (entry.error !== null) {
+    return "The stored settings could not be read, and saving would replace all of them. Reset to the file first.";
+  }
+  if (draft.confirmedOnly === null) {
+    return "The Türkiye setting is neither true nor false. Tick or clear its box before saving.";
+  }
+  return countProblem(draft.count);
+}
+
+function countProblem(count: string): string | null {
   const text = count.trim();
   if (text === "") return null;
   const value = Number(text);
@@ -68,7 +83,8 @@ export function DiscoveryEditor({ entry }: { entry: ConfigEntry }) {
   const confirmedId = useId();
   const confirmedHelpId = useId();
   const editor = useKindEditor(entry, toDraft, fromDraft);
-  const invalid = problem(editor.draft.count);
+  const invalid = countProblem(editor.draft.count);
+  const blocked = problem(editor.current, editor.draft);
   const kept = Object.keys(editor.draft.others);
 
   return (
@@ -79,7 +95,7 @@ export function DiscoveryEditor({ entry }: { entry: ConfigEntry }) {
       notice={editor.notice}
       save={editor.save}
       reset={editor.reset}
-      blocked={invalid}
+      blocked={blocked}
     >
       <div className="config-field">
         <label className="config-field__label" htmlFor={fieldId}>
@@ -110,7 +126,8 @@ export function DiscoveryEditor({ entry }: { entry: ConfigEntry }) {
           <input
             id={confirmedId}
             type="checkbox"
-            checked={editor.draft.confirmedOnly}
+            checked={editor.draft.confirmedOnly === true}
+            aria-invalid={editor.draft.confirmedOnly === null}
             aria-describedby={confirmedHelpId}
             onChange={(event) => {
               editor.setDraft({ ...editor.draft, confirmedOnly: event.target.checked });

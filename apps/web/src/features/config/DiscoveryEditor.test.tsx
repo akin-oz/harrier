@@ -119,3 +119,52 @@ test("clearing a stored confirmed-only setting turns it off", async () => {
     value: { apify_scheduled_count: 40 },
   });
 });
+
+test("a confirmed-only value that is not a boolean is not saved as off", async () => {
+  const calls = stubApi((call) =>
+    call.method === "PUT"
+      ? {
+          status: 200,
+          body: { ...FROM_FILE, source: "store", value: (call.body as { value: unknown }).value },
+        }
+      : undefined,
+  );
+  renderDiscovery({
+    ...FROM_FILE,
+    value: { apify_scheduled_count: 40, turkiye_confirmed_only: "true" },
+  });
+  const user = userEvent.setup();
+  const save = screen.getByRole("button", { name: "Save discovery settings" });
+  await user.click(save);
+  expect(screen.getByText(/neither true nor false/)).toBeDefined();
+  expect(calls.some((call) => call.method === "PUT")).toBe(false);
+
+  // Off is a choice the owner makes: tick, then clear.
+  const box = screen.getByRole("checkbox", { name: "Only add postings confirmed for Türkiye" });
+  expect(box.getAttribute("aria-invalid")).toBe("true");
+  await user.click(box);
+  await user.click(box);
+  await user.click(save);
+  await screen.findByText("Saved to the store.");
+  expect(calls.find((call) => call.method === "PUT")?.body).toEqual({
+    value: { apify_scheduled_count: 40 },
+  });
+});
+
+test("settings that could not be read are not replaced by a save", async () => {
+  const calls = stubApi(() => undefined);
+  renderDiscovery({
+    ...FROM_FILE,
+    source: "store",
+    value: null,
+    error: "discovery.turkiye_confirmed_only must be true or false, got str",
+  });
+  const user = userEvent.setup();
+  await user.click(
+    screen.getByRole("checkbox", { name: "Only add postings confirmed for Türkiye" }),
+  );
+  await user.click(screen.getByRole("button", { name: "Save discovery settings" }));
+
+  expect(screen.getByText(/saving would replace all of them/)).toBeDefined();
+  expect(calls.some((call) => call.method === "PUT")).toBe(false);
+});

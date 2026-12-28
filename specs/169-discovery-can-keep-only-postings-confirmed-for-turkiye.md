@@ -47,7 +47,13 @@ fetched. It is never read as `false`, because that would silently let every
 posting in.
 
 Settings shows it as "Only add postings confirmed for Türkiye". Saving keeps
-every other key of the `discovery` value.
+every other setting of the `discovery` value. A key beginning with `_` is a
+note and is dropped, as before.
+
+Settings never turns a bad value into "off". It does not save while the value
+is neither true nor false, until the owner ticks or clears the box. It does
+not save over stored settings it could not read: those are reset to the file
+first, so no other setting is lost unseen.
 
 ### The gate
 
@@ -65,8 +71,8 @@ shared run (spec 139) applies the same gate to the focused track.
 ### Turning it on and off
 
 The setting is part of the policy version a run records, so postings
-rejected by this gate can be reopened with `harrier reconsider` once it is
-turned off. Rows already in the tracker are not changed by turning it on.
+rejected by this gate can be reopened with `harrier reconsider --apply` once
+it is turned off. Rows already in the tracker are not changed by turning it on.
 
 While the setting is off, the recorded version is the one recorded before
 this spec, so no stored decision becomes stale. While it is on, the version
@@ -120,6 +126,11 @@ posting. Academic runs are not gated: their region is the search entry's
 - [x] The checkbox saves the setting and keeps the other keys
       (`apps/web/src/features/config/DiscoveryEditor.test.tsx`,
       "the confirmed-only checkbox saves the setting and keeps the other keys").
+- [x] Settings does not save a value that is not a boolean as off, and does
+      not replace settings it could not read
+      (`apps/web/src/features/config/DiscoveryEditor.test.tsx`,
+      "a confirmed-only value that is not a boolean is not saved as off" and
+      "settings that could not be read are not replaced by a save").
 
 ## Proof / origin
 
