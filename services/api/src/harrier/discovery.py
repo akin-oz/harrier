@@ -53,6 +53,7 @@ from harrier.tracker.store import all_tracks_dedupe_rows
 from harrier.tracks import Scope
 from harrier.userconfig import (
     load_ats_feeds,
+    load_confirmed_only,
     load_discovery_settings,
     load_hold_companies,
     load_search_urls,
@@ -172,6 +173,7 @@ def _run_source(
     *,
     dry_run: bool,
     extra: dict[str, object],
+    confirmed_only: bool,
     focused: SharedRun | None = None,
     after_add: Callable[[dict[str, str]], None] | None = None,
 ) -> dict[str, object]:
@@ -197,6 +199,7 @@ def _run_source(
         source_seen=source_seen,
         cache_descriptions=not dry_run,
         focused=focused.gates if focused is not None else None,
+        confirmed_only=confirmed_only,
     )
 
     persisted = 0
@@ -349,6 +352,9 @@ def run_discovery(
             progress(source, stage)
 
     focused = shared_run(conn, scope)
+    # Read once and before any fetch, so a setting that cannot be read stops
+    # the run before a paid source is asked for anything (spec 169).
+    confirmed_only = load_confirmed_only(conn)
 
     summaries: list[dict[str, object]] = []
     skipped_sources: list[dict[str, object]] = []
@@ -413,6 +419,7 @@ def run_discovery(
                 len(jobs),
                 dry_run=options.dry_run,
                 focused=focused,
+                confirmed_only=confirmed_only,
                 extra={"board_urls": board_urls, "board_errors": board_errors},
             )
         )
@@ -442,6 +449,7 @@ def run_discovery(
                     len(remoteok_jobs),
                     dry_run=options.dry_run,
                     focused=focused,
+                    confirmed_only=confirmed_only,
                     extra={},
                 )
             )
@@ -497,6 +505,7 @@ def run_discovery(
                         len(apify_jobs),
                         dry_run=options.dry_run,
                         focused=focused,
+                        confirmed_only=confirmed_only,
                         extra={"count": count, "dataset_files": options.dataset_files},
                         after_add=posters,
                     )
@@ -530,6 +539,7 @@ def run_discovery(
                 len(wellfound_jobs),
                 dry_run=options.dry_run,
                 focused=focused,
+                confirmed_only=confirmed_only,
                 extra={"input_files": options.wellfound_files},
             )
         )
@@ -547,6 +557,7 @@ def run_discovery(
                 len(wttj_jobs),
                 dry_run=options.dry_run,
                 focused=focused,
+                confirmed_only=confirmed_only,
                 extra={"input_files": options.wttj_files},
             )
         )

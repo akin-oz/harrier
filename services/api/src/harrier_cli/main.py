@@ -2819,7 +2819,7 @@ def _cmd_reconsider(args: argparse.Namespace) -> int:
     return 0
 
 
-def _shared_reconsider(conn: Connection) -> tuple[Scope, str | None, tuple[Scope, ...]]:
+def _shared_reconsider(conn: Connection) -> tuple[Scope, str, tuple[Scope, ...]]:
     """What `reconsider` reads on an industry or a focused track (spec 139).
 
     One discovery run judges a posting for both, so both reconsider the same
@@ -2830,23 +2830,27 @@ def _shared_reconsider(conn: Connection) -> tuple[Scope, str | None, tuple[Scope
     reconsideration as it always was.
     """
     from harrier.discovery import shared_run
+    from harrier.screening.config import load_candidate_config
+    from harrier.screening.policy import (
+        confirmed_only_policy_version,
+        policy_version,
+        shared_policy_version,
+    )
     from harrier.tracks import list_tracks
+    from harrier.userconfig import load_confirmed_only
 
     industry = default_scope(conn)
     focused_scopes = tuple(
         Scope(track=track) for track in list_tracks(conn) if track.kind == "focused"
     )
     run = shared_run(conn, industry)
-    policy: str | None = None
+    policy = policy_version(load_candidate_config(conn))
     if run is not None:
-        from harrier.screening.config import load_candidate_config
         from harrier.screening.focused import focused_policy_version
-        from harrier.screening.policy import policy_version, shared_policy_version
 
-        policy = shared_policy_version(
-            policy_version(load_candidate_config(conn)),
-            focused_policy_version(run.gates.document),
-        )
+        policy = shared_policy_version(policy, focused_policy_version(run.gates.document))
+    # The run's own setting is part of what it recorded (spec 169).
+    policy = confirmed_only_policy_version(policy, load_confirmed_only(conn))
     return industry, policy, focused_scopes
 
 

@@ -27,6 +27,7 @@ from harrier.userconfig.store import (
     get_config,
     hold_is_active,
     parse_hold_until,
+    read_confirmed_only,
     stored_list,
 )
 
@@ -67,6 +68,12 @@ def load_discovery_settings(conn: Connection | None = None) -> dict[str, object]
     except (OSError, json.JSONDecodeError):
         return {}
     return cast("dict[str, object]", parsed) if isinstance(parsed, dict) else {}
+
+
+def load_confirmed_only(conn: Connection | None = None) -> bool:
+    """Whether discovery adds only postings confirmed for Türkiye (spec 169).
+    Read from the store or the file; a value that is not a boolean raises."""
+    return read_confirmed_only(load_discovery_settings(conn))
 
 
 def load_hold_companies(conn: Connection | None = None, today: date | None = None) -> set[str]:

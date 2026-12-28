@@ -110,6 +110,12 @@
   font-weight: 500;
   color: var(--color-text-secondary);
 }
+.config-field__check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text);
+}
 .config-field__help {
   margin: 0;
   font-size: 12px;

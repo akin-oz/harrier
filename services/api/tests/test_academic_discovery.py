@@ -60,7 +60,14 @@ from harrier.screening.seen import REJECTED, SeenDecision, load_seen, save_seen
 from harrier.sources import apify_academic as source
 from harrier.tracker.store import extract_note_value, list_jobs
 from harrier.tracks import Scope, default_scope, resolve_scope
-from harrier.userconfig.store import ACADEMIC_SEARCHES, ConfigError, get_config, set_config
+from harrier.userconfig.store import (
+    ACADEMIC_SEARCHES,
+    DISCOVERY,
+    TURKIYE_CONFIRMED_ONLY,
+    ConfigError,
+    get_config,
+    set_config,
+)
 from harrier_cli.main import main
 
 SLUG = "second-search"
@@ -1696,3 +1703,12 @@ def test_an_apply_link_is_shown_as_the_posting_gave_it(
     capsys.readouterr()
     assert main(["--track", SLUG, "next"]) == 0
     assert f"apply url: {link}" in capsys.readouterr().out
+
+
+def test_an_academic_run_ignores_the_confirmed_only_setting(track: str, tmp_path: Path) -> None:
+    """The setting is the industry and focused kinds' (spec 169): an academic
+    track's region is its search entry's `countries`."""
+    with closing(connect()) as conn:
+        set_config(conn, DISCOVERY, {TURKIYE_CONFIRMED_ONLY: True})
+    summary = discover(tmp_path, [item(1)])
+    assert len(rows()) == 1, summary

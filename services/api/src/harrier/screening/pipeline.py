@@ -29,14 +29,14 @@ from harrier.screening.descriptions import (
     enrich_job_description_for_scoring,
     save_description_cache,
 )
-from harrier.screening.eligibility import assess_eligibility
+from harrier.screening.eligibility import CONFIRMED, assess_eligibility
 from harrier.screening.linkedin import (
     VERDICT_NOT_REMOTE,
     VERDICT_UNKNOWN,
     page_workplace_verdict,
 )
 from harrier.screening.normalized import NormalizedJob, normalize
-from harrier.screening.policy import policy_version
+from harrier.screening.policy import confirmed_only_policy_version, policy_version
 from harrier.screening.rules import (
     AcademicTerm,
     CandidateConfig,
@@ -185,6 +185,10 @@ def build_tracker_row(
 # hold. Named once because the seen check reads it back (spec 052).
 HOLD_REASON = "hold"
 
+# The reason recorded when a run keeps only postings confirmed for Türkiye
+# and this one is not (spec 169).
+NOT_CONFIRMED_REASON = "turkiye_not_confirmed"
+
 
 def _build_rejected_debug_row(job: NormalizedJob, reject_reason: str) -> dict[str, str]:
     return {
@@ -227,6 +231,7 @@ def screen_jobs(
     linkedin_page_verifier: Callable[[str], str] | None = None,
     academic: AcademicGates | None = None,
     focused: FocusedGates | None = None,
+    confirmed_only: bool = False,
 ) -> ScreenResult:
     """The one screening path. The scope's kind picks the gates (spec 097):
     `academic` set runs the academic kind's gates; otherwise the industry
@@ -237,7 +242,11 @@ def screen_jobs(
     the industry track and for the focused track. Every gate but the title
     rule is the same for both kinds, so a posting is rejected at the title
     gate only when both title rules reject it, and the gates after it run
-    once. A posting both tracks pass is placed by the ownership it demands."""
+    once. A posting both tracks pass is placed by the ownership it demands.
+
+    `confirmed_only` adds one last gate, for both kinds: only a posting whose
+    rule assessment is `confirmed` is kept (spec 169). The academic gates
+    ignore it."""
     if academic is not None:
         return _screen_academic(
             jobs, academic, source_seen, write_rejected_debug=write_rejected_debug
@@ -253,6 +262,9 @@ def screen_jobs(
         current_policy = shared_policy_version(
             current_policy, focused_policy_version(focused.document)
         )
+
+    if policy is None:
+        current_policy = confirmed_only_policy_version(current_policy, confirmed_only)
 
     def record(job: NormalizedJob, key: str, verdict: str, reason: str) -> None:
         """Recorded after the decision, never before it (spec 031).
@@ -350,6 +362,7 @@ def screen_jobs(
         # and text evidence over-matches. Verified after the duplicate check
         # so a fetch is never spent on a posting already in the tracker, and
         # only for LinkedIn jobs: the other sources have no LinkedIn page.
+        page_unverified = False
         if job["remote_signal"] == "linkedin_search":
             # cache_descriptions is the run's one cache-write switch:
             # _run_source sets it to `not dry_run`, and a dry run must leave
@@ -373,8 +386,7 @@ def screen_jobs(
                         _build_rejected_debug_row(job, LINKEDIN_PAGE_REASON)
                     )
                 continue
-            if page_verdict == VERDICT_UNKNOWN:
-                result.linkedin_unverified += 1
+            page_unverified = page_verdict == VERDICT_UNKNOWN
 
         scored_job = enrich_job_description_for_scoring(job)
         # Cached as soon as it is fetched, before anything downstream can
@@ -387,6 +399,24 @@ def screen_jobs(
             scored_desc = scored_job["description"].strip()
             if scored_url and scored_desc:
                 save_description_cache(scored_url, scored_desc)
+        # Judged from the same text the score reads (spec 122). It rejects
+        # nothing unless the run keeps only confirmed postings (spec 169).
+        eligibility = assess_eligibility(scored_job)
+        if confirmed_only and eligibility.verdict != CONFIRMED:
+            record(job, job_key, REJECTED, NOT_CONFIRMED_REASON)
+            result.rejected_counts[NOT_CONFIRMED_REASON] = (
+                result.rejected_counts.get(NOT_CONFIRMED_REASON, 0) + 1
+            )
+            result.skipped_rejected += 1
+            if write_rejected_debug:
+                result.rejected_debug_rows.append(
+                    _build_rejected_debug_row(job, NOT_CONFIRMED_REASON)
+                )
+            continue
+        # Counted once every gate has passed: the number is the postings kept
+        # with no page verdict (spec 055).
+        if page_unverified:
+            result.linkedin_unverified += 1
         # The one scoring seam (spec 077): the learned score when it can
         # judge, the rules when it cannot, and the version of whichever did.
         # Imported here, not at the top: `harrier.scoring` reads the
@@ -409,9 +439,7 @@ def screen_jobs(
 
         record(job, job_key, ACCEPTED, "passed every gate")
         result.new_tracker_rows.append(build_tracker_row(scored_job, score, reasons, version))
-        # After the gates and the score, and judged from the same text the
-        # score read. It changes neither (spec 122).
-        result.new_eligibility.append(assess_eligibility(scored_job))
+        result.new_eligibility.append(eligibility)
         result.latest_items.append(_build_latest_item(scored_job, score, reasons, remote_reason))
         if url_norm:
             indexes.urls.add(url_norm)

@@ -5,6 +5,7 @@ import { useKindEditor } from "./useKindEditor";
 import type { ConfigEntry } from "./useKindEditor";
 
 const COUNT = "apify_scheduled_count";
+const CONFIRMED_ONLY = "turkiye_confirmed_only";
 
 // The bound `harrier.discovery.APIFY_MAX_COUNT` applies where the count is
 // read (spec 035). The store accepts any object for this kind and clamps on
@@ -15,6 +16,8 @@ export const APIFY_MAX_COUNT = 500;
 
 interface DiscoveryDraft {
   count: string;
+  // Only postings confirmed for Türkiye are added (spec 169). Absent is off.
+  confirmedOnly: boolean;
   // Every other setting, kept as it is. A key beginning with `_` is a note
   // for a reader of the file, not a setting, and `harrier config import`
   // drops it for the same reason.
@@ -28,15 +31,23 @@ function toDraft(value: unknown): DiscoveryDraft {
       : {};
   const others: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(settings)) {
-    if (key !== COUNT && !key.startsWith("_")) others[key] = item;
+    if (key !== COUNT && key !== CONFIRMED_ONLY && !key.startsWith("_")) others[key] = item;
   }
   const count = settings[COUNT];
-  return { count: typeof count === "number" ? String(count) : "", others };
+  return {
+    count: typeof count === "number" ? String(count) : "",
+    confirmedOnly: settings[CONFIRMED_ONLY] === true,
+    others,
+  };
 }
 
 function fromDraft(draft: DiscoveryDraft): unknown {
   const text = draft.count.trim();
-  return text === "" ? { ...draft.others } : { ...draft.others, [COUNT]: Number(text) };
+  return {
+    ...draft.others,
+    ...(text === "" ? {} : { [COUNT]: Number(text) }),
+    ...(draft.confirmedOnly ? { [CONFIRMED_ONLY]: true } : {}),
+  };
 }
 
 function problem(count: string): string | null {
@@ -49,10 +60,13 @@ function problem(count: string): string | null {
   return null;
 }
 
-/** The discovery settings: the scheduled Apify count, bounded (spec 035). */
+/** The discovery settings: the scheduled Apify count, bounded (spec 035), and
+ * whether only postings confirmed for Türkiye are added (spec 169). */
 export function DiscoveryEditor({ entry }: { entry: ConfigEntry }) {
   const fieldId = useId();
   const helpId = useId();
+  const confirmedId = useId();
+  const confirmedHelpId = useId();
   const editor = useKindEditor(entry, toDraft, fromDraft);
   const invalid = problem(editor.draft.count);
   const kept = Object.keys(editor.draft.others);
@@ -61,7 +75,7 @@ export function DiscoveryEditor({ entry }: { entry: ConfigEntry }) {
     <KindFrame
       entry={editor.current}
       title="Discovery settings"
-      description="How many results a scheduled run asks each LinkedIn search for. Empty uses the default."
+      description="How many results a scheduled run asks each LinkedIn search for, and which postings a run adds. An empty count uses the default."
       notice={editor.notice}
       save={editor.save}
       reset={editor.reset}
@@ -89,6 +103,24 @@ export function DiscoveryEditor({ entry }: { entry: ConfigEntry }) {
         <span id={helpId} className="config-field__help">
           From {APIFY_MIN_COUNT} to {APIFY_MAX_COUNT}. A larger stored number is cut to{" "}
           {APIFY_MAX_COUNT} when a run reads it.
+        </span>
+      </div>
+      <div className="config-field">
+        <label className="config-field__check" htmlFor={confirmedId}>
+          <input
+            id={confirmedId}
+            type="checkbox"
+            checked={editor.draft.confirmedOnly}
+            aria-describedby={confirmedHelpId}
+            onChange={(event) => {
+              editor.setDraft({ ...editor.draft, confirmedOnly: event.target.checked });
+            }}
+          />
+          Only add postings confirmed for Türkiye
+        </label>
+        <span id={confirmedHelpId} className="config-field__help">
+          Confirmed means the posting&apos;s location names Türkiye. It does not say who the
+          employer is. Jobs you add by hand are not affected.
         </span>
       </div>
       {kept.length > 0 && (

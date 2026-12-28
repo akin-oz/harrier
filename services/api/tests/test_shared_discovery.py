@@ -24,11 +24,18 @@ from harrier.db import connect
 from harrier.discovery import DiscoveryOptions, run_discovery
 from harrier.screening.config import load_candidate_config
 from harrier.screening.normalized import NormalizedJob, make_normalized_job
-from harrier.screening.policy import policy_version
+from harrier.screening.policy import confirmed_only_policy_version, policy_version
 from harrier.screening.seen import REJECTED, SeenDecision, load_seen, save_seen
 from harrier.tracker import list_jobs
-from harrier.tracker.store import OtherVerdict, TrackerError, add_job, other_verdicts
+from harrier.tracker.store import (
+    OtherVerdict,
+    TrackerError,
+    add_job,
+    eligibility_of,
+    other_verdicts,
+)
 from harrier.tracks import default_scope, resolve_scope
+from harrier.userconfig import DISCOVERY, TURKIYE_CONFIRMED_ONLY, ConfigError, set_config
 from harrier_cli.main import main
 
 FOCUSED = "bounded"
@@ -325,3 +332,176 @@ def test_reconsider_never_reopens_a_focused_rejection(
         assert main([*argv, "--source", "remoteok", "--apply"]) == 0
         assert "nothing is eligible to clear" in capsys.readouterr().out
     assert len(seen()) == 1
+
+
+# --- only postings confirmed for Türkiye (spec 169) ------------------------------
+
+SENIOR = "Senior Frontend Engineer"
+
+
+def one_per_verdict() -> list[NormalizedJob]:
+    """Four postings that pass every other gate, one per eligibility verdict."""
+    named = posting("Named Co", SENIOR)
+    named["location"] = "Türkiye (Remote)"
+    return [
+        named,
+        posting("Permit Co", SENIOR, f"{FIGMA} EU work permit required."),
+        posting("Silent Co", SENIOR),
+        posting("Payroll Co", SENIOR, f"{FIGMA} This is a W-2 position."),
+    ]
+
+
+def keep_only_confirmed(value: bool = True) -> None:
+    conn = connect()
+    try:
+        set_config(conn, DISCOVERY, {"apify_scheduled_count": 50, TURKIYE_CONFIRMED_ONLY: value})
+    finally:
+        conn.close()
+
+
+def store_raw_discovery(value: object) -> None:
+    """A row written around `set_config`, as a restored backup could be."""
+    conn = connect()
+    try:
+        with conn.transaction():
+            conn.execute(
+                "INSERT INTO user_config (kind, value, updated_at) VALUES (?, ?, ?)",
+                (DISCOVERY, json.dumps(value), "2026-01-01T00:00:00Z"),
+            )
+    finally:
+        conn.close()
+
+
+def last_summary(env: Path) -> dict[str, object]:
+    path = env / "data" / "incoming" / "remoteok_latest.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("stored", [None, False])
+def test_the_gate_is_off_by_default(
+    env: Path, monkeypatch: pytest.MonkeyPatch, stored: bool | None
+) -> None:
+    if stored is not None:
+        keep_only_confirmed(stored)
+    discover(monkeypatch, one_per_verdict())
+    added = rows(None)
+    conn = connect()
+    try:
+        scope = default_scope(conn)
+        views = {n: eligibility_of(conn, scope, int(row["id"])) for n, row in added.items()}
+    finally:
+        conn.close()
+    assert {name: view.current.verdict for name, view in views.items() if view.current} == {
+        "Named Co": "confirmed",
+        "Permit Co": "possible",
+        "Silent Co": "unknown",
+        "Payroll Co": "excluded",
+    }
+    assert last_summary(env)["rejected_counts"] == {}
+    conn = connect()
+    try:
+        industry = policy_version(load_candidate_config(conn))
+    finally:
+        conn.close()
+    assert {entry.policy for entry in seen().values()} == {industry}
+
+
+def test_only_confirmed_postings_are_added(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    keep_only_confirmed()
+    discover(monkeypatch, one_per_verdict())
+    assert set(rows(None)) == {"Named Co"}
+    summary = last_summary(env)
+    assert summary["rejected_counts"] == {"turkiye_not_confirmed": 3}
+    assert summary["new_prospects"] == 1
+    assert sorted(entry.reason for entry in seen().values()) == [
+        "passed every gate",
+        *["turkiye_not_confirmed"] * 3,
+    ]
+
+
+def test_an_eu_permit_posting_is_gated_only_when_on(
+    env: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Rejected with the setting on. Turning it off makes that decision
+    stale, `reconsider` reopens it, and the next run adds the posting."""
+    permit = posting("Permit Co", SENIOR, f"{FIGMA} EU work permit required.")
+    keep_only_confirmed()
+    discover(monkeypatch, [permit])
+    assert rows(None) == {}
+    assert main(["reconsider", "--source", "remoteok", "--apply"]) == 0
+    assert "nothing is eligible to clear" in capsys.readouterr().out
+    keep_only_confirmed(False)
+    assert main(["reconsider", "--source", "remoteok", "--apply"]) == 0
+    assert "1 cleared" in capsys.readouterr().out
+    discover(monkeypatch, [permit])
+    assert set(rows(None)) == {"Permit Co"}
+
+
+def test_the_gate_covers_a_focused_placement(shared: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    named = posting("Named Studio", "Junior Frontend Developer")
+    named["location"] = "Türkiye (Remote)"
+    keep_only_confirmed()
+    discover(monkeypatch, [named, posting("Silent Studio", "Junior Frontend Developer")])
+    assert set(rows(FOCUSED)) == {"Named Studio"}
+    assert rows(None) == {}
+
+
+def test_the_setting_moves_the_policy_version(monkeypatch: pytest.MonkeyPatch) -> None:
+    from harrier.screening import eligibility
+
+    assert confirmed_only_policy_version("base", False) == "base"
+    on = confirmed_only_policy_version("base", True)
+    assert on != "base"
+    assert on != confirmed_only_policy_version("other", True)
+    # With the gate on, the tables that give the verdict decide as well.
+    monkeypatch.setattr(eligibility, "TR_NAMED", (r"\bturkiye\b",))
+    assert confirmed_only_policy_version("base", True) != on
+    assert confirmed_only_policy_version("base", False) == "base"
+
+
+@pytest.mark.parametrize("bad", ["true", 1, None, []])
+def test_a_non_boolean_setting_is_refused(
+    env: Path, monkeypatch: pytest.MonkeyPatch, bad: object
+) -> None:
+    conn = connect()
+    try:
+        with pytest.raises(ConfigError, match=TURKIYE_CONFIRMED_ONLY):
+            set_config(conn, DISCOVERY, {TURKIYE_CONFIRMED_ONLY: bad})
+    finally:
+        conn.close()
+    store_raw_discovery({TURKIYE_CONFIRMED_ONLY: bad})
+    fetched: list[str] = []
+
+    def fetch() -> list[NormalizedJob]:
+        fetched.append("remoteok")
+        return []
+
+    monkeypatch.setattr(discovery_module, "fetch_remoteok_jobs", fetch)
+    conn = connect()
+    try:
+        with pytest.raises(ConfigError, match=TURKIYE_CONFIRMED_ONLY):
+            run_discovery(
+                conn,
+                default_scope(conn),
+                DiscoveryOptions(notify=False, only_sources=frozenset({"remoteok"})),
+            )
+    finally:
+        conn.close()
+    assert fetched == []
+
+
+def test_a_non_boolean_setting_in_the_file_fails_the_run(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    Path("config/discovery.json").write_text(
+        json.dumps({TURKIYE_CONFIRMED_ONLY: "yes"}), encoding="utf-8"
+    )
+    with pytest.raises(ConfigError, match=TURKIYE_CONFIRMED_ONLY):
+        discover(monkeypatch, one_per_verdict())
+    assert rows(None) == {}
+
+
+def test_manual_adds_are_not_gated(env: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    keep_only_confirmed()
+    assert main(["add", "--company", "Silent Co", "--title", SENIOR]) == 0
+    assert "Silent Co" in rows(None)
