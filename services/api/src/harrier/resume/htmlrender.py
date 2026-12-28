@@ -16,6 +16,7 @@ from harrier.paths import repo_root
 from harrier.resume.content import ResumeBundle
 from harrier.resume.heading import RoleHeadingError, split_role_heading
 from harrier.resume.markdown import normalize_visible_url_text
+from harrier.resume.wording import ENGLISH, Wording
 from harrier.tracks import AI_CV_SECTION, rules_for
 
 # Anchored to the repository, not the working directory: a hosted run starts
@@ -147,33 +148,46 @@ def _contact_html(bundle: ResumeBundle) -> str:
     return '\n          <span class="sep">&bull;</span>\n          '.join(anchors)
 
 
-def _entity_html(bundle: ResumeBundle) -> str:
+def _entity_html(bundle: ResumeBundle, wording: Wording) -> str:
     if not bundle.entity_line:
         return ""
-    return f'<p class="header__entity">{html.escape(bundle.entity_line)}</p>'
+    return f'<p class="header__entity">{html.escape(wording.line(bundle.entity_line))}</p>'
 
 
-def _ai_section_html(lines: list[str]) -> str:
+def _ai_section_html(lines: list[str], wording: Wording) -> str:
     """The AI-assisted section, or nothing when the markdown has none."""
-    bullets = [line[2:] for line in _extract_section(lines, AI_CV_SECTION) if line.startswith("- ")]
+    section = _extract_section(lines, wording.heading(AI_CV_SECTION))
+    bullets = [line[2:] for line in section if line.startswith("- ")]
     if not bullets:
         return ""
     return "\n".join(
         [
             '<section class="section">',
-            '  <h2 class="section-label">AI-Assisted Engineering</h2>',
+            f'  <h2 class="section-label">{html.escape(wording.labels[AI_CV_SECTION])}</h2>',
             f'  <ul class="compact-list">{_render_list_items(bullets)}</ul>',
             "</section>",
         ]
     )
 
 
+def _label_key(heading: str) -> str:
+    """The template placeholder of a section's label: `## EXPERIENCE` is
+    `label_experience` (spec 170)."""
+    return "label_" + re.sub(r"[^a-z]+", "_", heading.removeprefix("## ").lower())
+
+
 def render_html(
-    markdown: str, bundle: ResumeBundle, template_dir: Path | None = None, *, kind: str
+    markdown: str,
+    bundle: ResumeBundle,
+    template_dir: Path | None = None,
+    *,
+    kind: str,
+    wording: Wording = ENGLISH,
 ) -> str:
     """The CV's HTML. Sections are read from the markdown by heading, and
     the template the kind names places them, so the PDF has the kind's
-    section order too (spec 101)."""
+    section order too (spec 101). `wording` is the one the markdown was
+    built with (spec 170)."""
     directory = template_dir if template_dir is not None else TEMPLATE_DIR
     template = _read_template(directory, rules_for(kind).cv_template)
     css = _read_template(directory, CSS_TEMPLATE)
@@ -187,21 +201,29 @@ def render_html(
     )
 
     lines = markdown.splitlines()
-    profile = " ".join(_extract_section(lines, "## PROFILE"))
+
+    def section(heading: str) -> list[str]:
+        return _extract_section(lines, wording.heading(heading))
+
+    profile = " ".join(section("## PROFILE"))
     achievements = [
-        line[2:]
-        for line in _extract_section(lines, "## SELECTED ACHIEVEMENTS")
-        if line.startswith("- ")
+        line[2:] for line in section("## SELECTED ACHIEVEMENTS") if line.startswith("- ")
     ]
-    certifications = _extract_section(lines, "## CERTIFICATIONS")
-    education = _parse_education(_extract_section(lines, "## EDUCATION"))
-    technical_skills = " ".join(_extract_section(lines, "## TECHNICAL SKILLS"))
+    certifications = section("## CERTIFICATIONS")
+    education = _parse_education(section("## EDUCATION"))
+    technical_skills = " ".join(section("## TECHNICAL SKILLS"))
     visible_role_title = lines[1].strip() if len(lines) > 1 else ""
 
+    # The markdown holds the header line joined, so the location is printed
+    # again here; only a template that shows it asks for it.
+    shows_location = "{{location}}" in template
     replacements = {
+        "lang": wording.language,
+        "document": wording.document,
+        **{_label_key(heading): label for heading, label in wording.labels.items()},
         "name": bundle.name,
         "headline": visible_role_title,
-        "location": bundle.location,
+        "location": wording.line(bundle.location) if shows_location else "",
         "linkedin_url": bundle.linkedin,
         "linkedin_label": normalize_visible_url_text(bundle.linkedin),
         "email": bundle.email,
@@ -212,14 +234,14 @@ def render_html(
     for key, value in replacements.items():
         template = template.replace(f"{{{{{key}}}}}", html.escape(str(value)))
     template = template.replace("{{selected_achievements_html}}", _render_list_items(achievements))
-    experience = _parse_experience(_extract_section(lines, "## EXPERIENCE"))
+    experience = _parse_experience(section("## EXPERIENCE"))
     template = template.replace("{{experience_html}}", _render_experience_html(experience))
     template = template.replace("{{certifications_html}}", _render_list_items(certifications))
     template = template.replace("{{education_html}}", _render_education_html(education))
     # Spec 140's placeholders, which only the focused template carries.
     template = template.replace("{{contact_html}}", _contact_html(bundle))
-    template = template.replace("{{entity_line_html}}", _entity_html(bundle))
-    template = template.replace("{{ai_section_html}}", _ai_section_html(lines))
+    template = template.replace("{{entity_line_html}}", _entity_html(bundle, wording))
+    template = template.replace("{{ai_section_html}}", _ai_section_html(lines, wording))
     unresolved = sorted(set(re.findall(r"{{([a-zA-Z0-9_]+)}}", template)))
     if unresolved:
         raise ValueError(f"unresolved resume template placeholders: {', '.join(unresolved)}")

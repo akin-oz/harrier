@@ -267,6 +267,21 @@
             "title": "Kind",
             "type": "string"
           },
+          "language": {
+            "anyOf": [
+              {
+                "enum": [
+                  "en",
+                  "tr"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
           "media_type": {
             "title": "Media Type",
             "type": "string"
@@ -281,7 +296,8 @@
           "exists",
           "produced_by",
           "media_type",
-          "filename"
+          "filename",
+          "language"
         ],
         "title": "ArtifactOut",
         "type": "object"
@@ -3044,6 +3060,15 @@
           "jd_text": {
             "default": "",
             "title": "Jd Text",
+            "type": "string"
+          },
+          "language": {
+            "default": "en",
+            "enum": [
+              "en",
+              "tr"
+            ],
+            "title": "Language",
             "type": "string"
           },
           "no_ai": {

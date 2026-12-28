@@ -634,9 +634,9 @@ account's own token reads what the secret key wrote is not proved by the tests
 
 After an import, the browser still cannot add a focused track, store a
 track's documents or move a job. `harrier --owner <user id> <command>` runs
-six commands against one hosted account instead of the local store:
-`tracks add`, `tracks list`, `profile put`, `profile list`, `profile check`
-and `move` (spec 144). Any other command given `--owner` is refused before
+seven commands against one hosted account instead of the local store:
+`tracks add`, `tracks list`, `profile put`, `profile list`, `profile check`,
+`profile translate-resume` (spec 170) and `move` (spec 144). Any other command given `--owner` is refused before
 anything opens. `tailor` and `cover-letter` ran this way for a day (spec
 147) and were removed once the hosted API ran them (spec 107's PR 3); the
 web app runs them now

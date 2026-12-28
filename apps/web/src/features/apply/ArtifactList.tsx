@@ -14,11 +14,24 @@ const LABELS: Record<string, string> = {
   "resume-pdf": "Tailored resume",
   "resume-markdown": "Tailored resume (source)",
   "resume-evaluation": "Resume fit evaluation",
+  "resume-pdf-tr": "Tailored resume",
+  "resume-markdown-tr": "Tailored resume (source)",
+  "resume-evaluation-tr": "Resume fit evaluation",
   "cover-letter-pdf": "Cover letter",
   "cover-letter-markdown": "Cover letter (source)",
   answers: "Application answers",
   evaluation: "Offer evaluation",
 };
+
+type Language = NonNullable<ArtifactRow["language"]>;
+
+const LANGUAGE_LABEL: Record<Language, string> = { en: "English", tr: "Turkish" };
+
+// A resume names its language, because a job can hold one in each (spec 170).
+function artifactName(item: ArtifactRow): string {
+  const label = LABELS[item.kind] ?? item.kind;
+  return item.language ? `${label}, ${LANGUAGE_LABEL[item.language]}` : label;
+}
 
 const OPERATION_LABEL: Record<string, string> = {
   resume: "Tailor resume",
@@ -88,7 +101,10 @@ export function ArtifactList({
   /** Selects the operation that produces a missing artifact. It selects
    *  rather than runs: these operations spend money, and a button that
    *  quietly starts one from a list of files would be a surprise. */
-  onGenerate?: (operation: "resume" | "cover-letter" | "answers" | "evaluate") => void;
+  onGenerate?: (
+    operation: "resume" | "cover-letter" | "answers" | "evaluate",
+    language: Language | null,
+  ) => void;
 }) {
   const [openError, setOpenError] = useState<string | null>(null);
   const slug = useSelectedSlug();
@@ -136,13 +152,13 @@ export function ArtifactList({
           >
             <span className="apply-artifact__main">
               <span className="apply-artifact__dot" aria-hidden="true" />
-              <span className="apply-artifact__name">{LABELS[item.kind] ?? item.kind}</span>
+              <span className="apply-artifact__name">{artifactName(item)}</span>
               <span className="apply-artifact__format">{formatBadge(item.media_type)}</span>
             </span>
             {item.exists ? (
               <button
                 type="button"
-                aria-label={`Open ${LABELS[item.kind] ?? item.kind}`}
+                aria-label={`Open ${artifactName(item)}`}
                 onClick={() => {
                   setOpenError(null);
                   openArtifact(jobId, item.kind, item.filename).catch((error: unknown) => {
@@ -156,10 +172,11 @@ export function ArtifactList({
               <button
                 type="button"
                 className="apply-artifact__generate"
-                aria-label={`Select ${OPERATION_LABEL[item.produced_by] ?? item.produced_by} to produce ${LABELS[item.kind] ?? item.kind}`}
+                aria-label={`Select ${OPERATION_LABEL[item.produced_by] ?? item.produced_by} to produce ${artifactName(item)}`}
                 onClick={() => {
                   onGenerate?.(
                     item.produced_by as "resume" | "cover-letter" | "answers" | "evaluate",
+                    item.language,
                   );
                 }}
               >

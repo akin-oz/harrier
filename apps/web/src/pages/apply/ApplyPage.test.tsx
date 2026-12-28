@@ -177,7 +177,32 @@ test("tailoring posts to the resume route for this job", async () => {
   const sent = calls.find((call) => call.url === "/api/apply/7/resume");
   expect(sent?.method).toBe("POST");
   // No description in the body: the run reads the stored one (spec 149).
-  expect(sent?.body).toEqual({ no_ai: false });
+  expect(sent?.body).toEqual({ no_ai: false, language: "en" });
+});
+
+test("the resume run sends the chosen language", async () => {
+  const calls = stubApi({});
+  const user = userEvent.setup();
+  renderPage();
+
+  await user.selectOptions(screen.getByRole("combobox", { name: "Language" }), "Turkish");
+  await user.click(screen.getByRole("button", { name: "Run tailoring" }));
+
+  await waitFor(() => {
+    expect(calls.some((call) => call.url === "/api/apply/7/resume")).toBe(true);
+  });
+  const sent = calls.find((call) => call.url === "/api/apply/7/resume");
+  expect(sent?.body).toEqual({ no_ai: false, language: "tr" });
+});
+
+test("only the resume operation offers a language", async () => {
+  stubApi({});
+  const user = userEvent.setup();
+  renderPage();
+
+  expect(screen.getByRole("combobox", { name: "Language" })).toBeTruthy();
+  await user.click(screen.getByRole("radio", { name: "Draft cover letter" }));
+  expect(screen.queryByRole("combobox", { name: "Language" })).toBeNull();
 });
 
 test("the resume and evaluate operations ask for no description", async () => {
@@ -349,6 +374,27 @@ test("the button on an absent artifact selects its operation and does not run it
     "true",
   );
   expect(calls.some((call) => call.method === "POST")).toBe(false);
+});
+
+test("a resume in each language is listed under its language", async () => {
+  stubApi({
+    artifacts: [
+      { ...artifact("resume-pdf", true, "resume"), language: "en" },
+      { ...artifact("resume-pdf-tr", false, "resume"), language: "tr" },
+    ],
+  });
+  const user = userEvent.setup();
+  renderPage();
+
+  expect(await screen.findByRole("button", { name: "Open Tailored resume, English" })).toBeTruthy();
+  // The absent one selects its operation in its own language.
+  await user.click(
+    screen.getByRole("button", {
+      name: "Select Tailor resume to produce Tailored resume, Turkish",
+    }),
+  );
+  const choice = screen.getByRole<HTMLSelectElement>("combobox", { name: "Language" });
+  expect(choice.value).toBe("tr");
 });
 
 test("a present artifact is offered to open", async () => {
