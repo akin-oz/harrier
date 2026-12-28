@@ -851,6 +851,8 @@ apply_router = APIRouter(route_class=DatabaseRoute)
 class TailorIn(BaseModel):
     jd_text: str = ""
     no_ai: bool = False
+    # What the resume prints in; never guessed from the posting (spec 170).
+    language: Literal["en", "tr"] = "en"
 
 
 class CoverLetterIn(BaseModel):
@@ -878,6 +880,8 @@ class ArtifactOut(BaseModel):
     produced_by: str
     media_type: str
     filename: str
+    # A resume's language; null for a kind with no choice of one (spec 170).
+    language: Literal["en", "tr"] | None
 
 
 APPLY_ERRORS: dict[int | str, dict[str, str]] = {
@@ -939,6 +943,7 @@ def _apply_params(
     *,
     no_ai: bool,
     description: str | None = None,
+    language: Literal["en", "tr"] = "en",
 ) -> RunParams:
     """Refuse another track, resolve the selector, refuse a job with no
     description, and stage the free text, in that order.
@@ -962,6 +967,7 @@ def _apply_params(
     return RunParams(
         job_id=job_id,
         switches=frozenset({"--no-ai"}) if no_ai else frozenset(),
+        choices={"--language": language} if language != "en" else {},
         input_path=write_run_input(text, kind=operation) if stripped else None,
     )
 
@@ -988,6 +994,7 @@ async def tailor_resume(
         body.jd_text,
         no_ai=body.no_ai,
         description=body.jd_text,
+        language=body.language,
     )
     return run_out(await manager.start("tailor", params))
 
@@ -1072,6 +1079,7 @@ def list_artifacts(
             produced_by=item.produced_by,
             media_type=item.media_type,
             filename=item.filename,
+            language=item.language,
         )
         for item in artifacts_for_job(conn, scope, job_id)
     ]

@@ -65,6 +65,7 @@ from harrier.filestore import (
 from harrier.operator import OperatorError, read_admin
 from harrier.resume.content import ResumeBundleError, load_bundle
 from harrier.resume.tailor import RESUMES, resume_keys_for
+from harrier.resume.wording import LANGUAGES
 from harrier.screening.descriptions import description_cache_key
 from harrier.tracker.importlocal import check_login_role, hosted_url
 from harrier.tracks import Scope, list_tracks
@@ -147,11 +148,12 @@ def account_names(conn: Connection) -> AccountNames:
     """Every key the app would look for, for every job the owner sees.
 
     For each track, with its own resume bundle, and each of its jobs: every
-    key `resume_keys_for`, `cover_letter_keys_for` and `answers_key_for`
-    return, sidecars included, built from the job's `company` and `title` as
-    written. The same helpers `harrier.artifacts` reads through, so this set
-    cannot drift from where the routes look. A track with no usable bundle
-    has no resume keys, as `artifacts_for_job` reports none for it.
+    key `resume_keys_for` (in either language, spec 170),
+    `cover_letter_keys_for` and `answers_key_for` return, sidecars included,
+    built from the job's `company` and `title` as written. The same helpers
+    `harrier.artifacts` reads through, so this set cannot drift from where
+    the routes look. A track with no usable bundle has no resume keys, as
+    `artifacts_for_job` reports none for it.
     """
     keys: set[str] = set()
     descriptions: set[str] = set()
@@ -173,7 +175,10 @@ def account_names(conn: Connection) -> AccountNames:
             if url:
                 descriptions.add(description_cache_key(url))
             if candidate is not None:
-                keys.update(resume_keys_for(candidate, company, role).values())
+                for language in LANGUAGES:
+                    keys.update(
+                        resume_keys_for(candidate, company, role, language=language).values()
+                    )
             keys.update(cover_letter_keys_for(company, role).values())
             keys.add(answers_key_for(company, role))
     return AccountNames(frozenset(keys), has_jobs, frozenset(descriptions))

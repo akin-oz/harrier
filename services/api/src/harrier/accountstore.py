@@ -37,6 +37,8 @@ ACCOUNT_COMMANDS: frozenset[str] = frozenset(
         "profile put",
         "profile list",
         "profile check",
+        # Spec 170: reads the account's resume content and stores nothing.
+        "profile translate-resume",
         "move",
     }
 )

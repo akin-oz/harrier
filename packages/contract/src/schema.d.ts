@@ -1696,6 +1696,8 @@ export interface components {
             filename: string;
             /** Kind */
             kind: string;
+            /** Language */
+            language: ("en" | "tr") | null;
             /** Media Type */
             media_type: string;
             /** Produced By */
@@ -2967,6 +2969,12 @@ export interface components {
              * @default
              */
             jd_text?: string;
+            /**
+             * Language
+             * @default en
+             * @enum {string}
+             */
+            language?: "en" | "tr";
             /**
              * No Ai
              * @default false

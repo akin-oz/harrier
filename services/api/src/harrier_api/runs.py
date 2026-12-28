@@ -108,7 +108,13 @@ class ParameterizedKind:
 
 
 PARAMETERIZED_KINDS: dict[str, ParameterizedKind] = {
-    "tailor": ParameterizedKind("tailor", "--jd-file", switches=frozenset({"--no-ai"})),
+    "tailor": ParameterizedKind(
+        "tailor",
+        "--jd-file",
+        switches=frozenset({"--no-ai"}),
+        # Spec 170.
+        choices={"--language": frozenset({"en", "tr"})},
+    ),
     "cover-letter": ParameterizedKind("cover-letter", "--notes-file"),
     "answers": ParameterizedKind("answers", "--questions-file"),
     "evaluate": ParameterizedKind("evaluate", "--jd-file"),

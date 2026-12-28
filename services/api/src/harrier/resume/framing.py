@@ -7,6 +7,8 @@ scope's track, whether the resume content is valid and which bullets the
 truth documents support. Neither prints a field value or a bullet's text.
 `profile put resume_facts|resume_truth --file PATH` stores a shared
 document once no track's check gains a failure from it (spec 144).
+`profile put resume_turkish --file PATH` stores the approved translations
+(spec 170).
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ from harrier.resume.content import (
     load_truth_sources,
 )
 from harrier.resume.documents import FACTS_KIND, FACTS_NAME, FRAMING_KIND
+from harrier.resume.turkish import TURKISH_KIND, TURKISH_NAME, parse_turkish
 from harrier.tracker.store import lock_tracks
 from harrier.tracks import Scope, refuse_if_archived, rules_for
 
@@ -185,6 +188,27 @@ def put_shared_resume_document(conn: Connection, kind: str, text: str) -> Comman
             2, (f"{kind} not stored: it breaks the resume content of a track", *refused.lines)
         )
     return CommandOutcome(0, (f"stored {kind}/{name}",))
+
+
+def put_turkish_resume(conn: Connection, text: str) -> CommandOutcome:
+    """Store `text` as the shared `resume_turkish` document, as read (spec
+    170). Storing it is the candidate's approval, so a document that still
+    holds a draft mark is refused, exit 2 and nothing stored."""
+    try:
+        document = parse_turkish(text)
+    except ResumeBundleError as exc:
+        return CommandOutcome(2, (str(exc),))
+    if document.drafts:
+        return CommandOutcome(
+            2,
+            (
+                f"{TURKISH_KIND} not stored: {document.drafts} pair(s) are still marked as "
+                'drafts; read and correct each, then remove its "draft" mark',
+            ),
+        )
+    name = _shared_name(conn, TURKISH_KIND) or TURKISH_NAME
+    put_document(conn, TURKISH_KIND, name, "json", text)
+    return CommandOutcome(0, (f"stored {TURKISH_KIND}/{name}: {len(document.pairs)} pair(s)",))
 
 
 def _shared_name(conn: Connection, kind: str) -> str | None:

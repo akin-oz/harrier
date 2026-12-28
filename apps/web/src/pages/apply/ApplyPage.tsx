@@ -14,6 +14,8 @@ import type { Track } from "../../shared/track";
 import "../../shared/ui/run.css";
 import "./ApplyPage.css";
 
+type Language = "en" | "tr";
+
 type Operation = "resume" | "cover-letter" | "answers" | "evaluate";
 
 interface OperationSpec {
@@ -31,6 +33,7 @@ interface OperationSpec {
   explainer: string;
   input: { field: string; label: string; placeholder: string; required: boolean } | null;
   hasNoAi: boolean;
+  hasLanguage: boolean;
 }
 
 const OPERATIONS: readonly OperationSpec[] = [
@@ -45,6 +48,7 @@ const OPERATIONS: readonly OperationSpec[] = [
     // operation (spec 149).
     input: null,
     hasNoAi: true,
+    hasLanguage: true,
   },
   {
     id: "cover-letter",
@@ -60,6 +64,7 @@ const OPERATIONS: readonly OperationSpec[] = [
       required: false,
     },
     hasNoAi: false,
+    hasLanguage: false,
   },
   {
     id: "answers",
@@ -74,6 +79,7 @@ const OPERATIONS: readonly OperationSpec[] = [
       required: true,
     },
     hasNoAi: false,
+    hasLanguage: false,
   },
   {
     id: "evaluate",
@@ -84,6 +90,7 @@ const OPERATIONS: readonly OperationSpec[] = [
       "Evaluates a recorded offer for this job. Refuses when there is no offer to evaluate.",
     input: null,
     hasNoAi: false,
+    hasLanguage: false,
   },
 ];
 
@@ -114,12 +121,13 @@ async function startOperation(
   operation: Operation,
   text: string,
   noAi: boolean,
+  language: Language,
 ): Promise<RunOut> {
   const path = { selector: String(jobId) };
   if (operation === "resume") {
     const { data, error } = await api.POST("/apply/{selector}/resume", {
       params: { path },
-      body: { no_ai: noAi },
+      body: { no_ai: noAi, language },
     });
     if (error !== undefined) throw new Error(refusalMessage(error, operation));
     return data;
@@ -154,6 +162,7 @@ export function ApplyPage({ job, track, onBack }: { job: Job; track: Track; onBa
   const [operation, setOperation] = useState<Operation>("resume");
   const [text, setText] = useState("");
   const [noAi, setNoAi] = useState(false);
+  const [language, setLanguage] = useState<Language>("en");
   const [expanded, setExpanded] = useState(false);
 
   const stream = useRunStream();
@@ -180,7 +189,7 @@ export function ApplyPage({ job, track, onBack }: { job: Job; track: Track; onBa
   const spec = OPERATION_BY_ID[operation];
 
   const start = useMutation({
-    mutationFn: () => startOperation(job.id, operation, text, noAi),
+    mutationFn: () => startOperation(job.id, operation, text, noAi, language),
     onSuccess: (data) => {
       setExpanded(false);
       stream.begin(data);
@@ -193,9 +202,10 @@ export function ApplyPage({ job, track, onBack }: { job: Job; track: Track; onBa
       ? Math.round(((progress.step ?? 0) / progress.total) * 100)
       : null;
 
-  const select = (next: Operation) => {
+  const select = (next: Operation, nextLanguage: Language | null = null) => {
     setOperation(next);
     setText("");
+    if (nextLanguage !== null) setLanguage(nextLanguage);
   };
 
   return (
@@ -258,6 +268,28 @@ export function ApplyPage({ job, track, onBack }: { job: Job; track: Track; onBa
                 }}
               />
             </label>
+          )}
+
+          {spec.hasLanguage && (
+            <>
+              <label className="apply-page__field">
+                <span>Language</span>
+                <select
+                  value={language}
+                  onChange={(event) => {
+                    setLanguage(event.target.value === "tr" ? "tr" : "en");
+                  }}
+                >
+                  <option value="en">English</option>
+                  <option value="tr">Turkish</option>
+                </select>
+              </label>
+              {language === "tr" && (
+                <p className="apply-page__muted">
+                  Prints your approved translations. A line without one refuses the run.
+                </p>
+              )}
+            </>
           )}
 
           {spec.hasNoAi && (

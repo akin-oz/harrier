@@ -31,6 +31,8 @@ from harrier.resume.plan import (
     validate_content_plan,
     with_confirmed_skills,
 )
+from harrier.resume.turkish import TurkishWording, load_turkish, refuse_kind
+from harrier.resume.wording import ENGLISH, Language, Wording
 from harrier.tracker import get_job, set_status
 from harrier.tracks import AI_CV_SECTION, Scope, rules_for
 
@@ -54,7 +56,12 @@ RESUMES = "resumes"
 
 
 def resume_keys_for(
-    candidate_name: str, company: str, role: str, prefix: str = RESUMES
+    candidate_name: str,
+    company: str,
+    role: str,
+    prefix: str = RESUMES,
+    *,
+    language: Language = "en",
 ) -> dict[str, str]:
     """Where a tailoring run puts its files, by artifact kind.
 
@@ -62,8 +69,13 @@ def resume_keys_for(
     reader that serves an artifact back and the writer that produced it cannot
     disagree about where it is (spec 047). Duplicating the slug in the reader
     is the second implementation the spec forbids.
+
+    A Turkish run's names end in `-tr`, so neither language replaces the
+    other's files (spec 170).
     """
     slug = slugify(f"{candidate_name}-{company}-{role}")
+    if language != "en":
+        slug = f"{slug}-{language}"
     return {
         "markdown": join_key(prefix, f"{slug}.md"),
         "html": join_key(prefix, f"{slug}.html"),
@@ -80,10 +92,12 @@ def resume_paths_for(
     company: str,
     role: str,
     output_dir: Path | None = None,
+    *,
+    language: Language = "en",
 ) -> dict[str, Path]:
     """The local files behind `resume_keys_for`, or in `output_dir`."""
     with files_in(output_dir, RESUMES) as prefix:
-        keys = resume_keys_for(candidate_name, company, role, prefix)
+        keys = resume_keys_for(candidate_name, company, role, prefix, language=language)
         return {kind: local_file(key) for kind, key in keys.items()}
 
 
@@ -94,6 +108,7 @@ def run_tailor(
     *,
     jd_text: str | None = None,
     no_ai: bool = False,
+    language: Language = "en",
     output_dir: Path | None = None,
     render: RenderPdfFn = render_pdf,
     validate: ValidatePdfFn | None = None,
@@ -104,8 +119,13 @@ def run_tailor(
     The scope's track kind picks the ranking prompt, the CV's section order
     and template, and the page counts the gate allows (spec 101). `validate`
     replaces the gate in tests; left out, it is the kind's.
+
+    `language` picks what the selected lines print as (spec 170). The plan,
+    the selection and the truth check are the English run's either way.
     """
     kind = scope.track.kind
+    if language == "tr":
+        refuse_kind(kind)
     gate = (
         validate
         if validate is not None
@@ -162,14 +182,20 @@ def run_tailor(
         else:
             logger.info("using validated deterministic evidence plan for %s", company)
 
+    # The English resume is built and checked in either language, so a line
+    # an English run refuses is never printed as its translation.
     markdown = build_markdown(bundle, sources, plan, kind=kind)
-    html_text = render_html(markdown, bundle, kind=kind)
+    wording: Wording = ENGLISH
+    if language == "tr":
+        wording = TurkishWording(load_turkish(conn))
+        markdown = build_markdown(bundle, sources, plan, kind=kind, wording=wording)
+    html_text = render_html(markdown, bundle, kind=kind, wording=wording)
     fit_evaluation = evaluate_resume_fit(bundle, jd_text, requested_role) if jd_text else None
 
     # Outside this block the store is the data directory's again: the status
     # change below reads the description cache.
     with files_in(output_dir, RESUMES) as prefix:
-        keys = resume_keys_for(bundle.name, company, requested_role, prefix)
+        keys = resume_keys_for(bundle.name, company, requested_role, prefix, language=language)
         store = files()
         save_text(keys["markdown"], markdown + "\n", atomic=False)
         # From here an earlier run's PDF no longer describes the markdown

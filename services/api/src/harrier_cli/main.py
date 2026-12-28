@@ -680,15 +680,18 @@ def _cmd_profile_put(args: argparse.Namespace) -> int:
     return outcome.exit_code
 
 
-# The shared documents `profile put` stores (spec 144); no track owns them.
-SHARED_RESUME_KINDS = ("resume_facts", "resume_truth")
+# The shared documents `profile put` stores (specs 144, 170); no track owns
+# them.
+SHARED_RESUME_KINDS = ("resume_facts", "resume_truth", "resume_turkish")
 
 
 def _put_shared_resume_document(args: argparse.Namespace, text: str) -> int:
     """`profile put resume_facts|resume_truth` (spec 144): refused with
-    `--track`, and when the edit breaks any track's resume content; either
+    `--track`, and when the edit breaks any track's resume content.
+    `resume_turkish` (spec 170) is refused while it holds a draft mark. Every
     refusal exits 2 and stores nothing."""
-    from harrier.resume.framing import put_shared_resume_document
+    from harrier.resume.framing import put_shared_resume_document, put_turkish_resume
+    from harrier.resume.turkish import TURKISH_KIND
 
     if getattr(args, "track_slug", None) is not None:
         print(
@@ -697,7 +700,10 @@ def _put_shared_resume_document(args: argparse.Namespace, text: str) -> int:
         )
         return 2
     with closing(_open_store()) as conn:
-        outcome = put_shared_resume_document(conn, args.kind, text)
+        if args.kind == TURKISH_KIND:
+            outcome = put_turkish_resume(conn, text)
+        else:
+            outcome = put_shared_resume_document(conn, args.kind, text)
     stream = sys.stdout if outcome.exit_code == 0 else sys.stderr
     for line in outcome.lines:
         print(line, file=stream)
@@ -723,6 +729,45 @@ def _put_screening(conn: Connection, scope: Scope, text: str) -> int:
         print(f"profile put screening refused at {error}", file=sys.stderr)
         return 2
     print(f"stored screening/screening.json for track {slug}")
+    return 0
+
+
+def _cmd_profile_translate_resume(args: argparse.Namespace) -> int:
+    """Draft the missing Turkish lines into a new file (spec 170). Stores
+    nothing, and writes no file unless every line was drafted."""
+    from harrier.llm import LLMClientError
+    from harrier.resume.content import ResumeBundleError
+    from harrier.resume.translate import TranslationError, draft_translations
+    from harrier.resume.turkish import STORE_COMMAND
+
+    if getattr(args, "track_slug", None) is not None:
+        print(
+            "profile translate-resume: the translations are shared by every track; drop --track",
+            file=sys.stderr,
+        )
+        return 2
+    path = Path(args.out)
+    # Asked before the model is: an earlier draft may hold corrections.
+    if path.exists():
+        print("profile translate-resume: --out already exists; name a new file", file=sys.stderr)
+        return 2
+    try:
+        with closing(_open_store()) as conn:
+            draft = draft_translations(conn)
+        with path.open("x", encoding="utf-8", newline="") as handle:
+            handle.write(draft.text)
+    except (ResumeBundleError, TranslationError, LLMClientError) as error:
+        print(f"profile translate-resume failed: {error}", file=sys.stderr)
+        return 1
+    except OSError as error:
+        print(f"profile translate-resume failed: cannot write --out: {error}", file=sys.stderr)
+        return 1
+    for slug in draft.skipped:
+        print(f"track {slug}: resume content does not load, so its lines are left out")
+    print(f"wrote {path}: {draft.kept} approved pair(s) kept, {draft.drafted} drafted")
+    if draft.drafted:
+        print('read each drafted line, correct it, and remove its "draft" mark')
+    print(f"then run {STORE_COMMAND}")
     return 0
 
 
@@ -789,7 +834,14 @@ def _cmd_tailor(args: argparse.Namespace) -> int:
             # empty posting is not tailored (spec 149). Checked only: run_tailor
             # reads the stored one itself, so its sidecar says `cache`.
             require_description(args.job_id, row.get("url", ""), jd_text)
-            result = run_tailor(conn, scope, args.job_id, jd_text=jd_text, no_ai=args.no_ai)
+            result = run_tailor(
+                conn,
+                scope,
+                args.job_id,
+                jd_text=jd_text,
+                no_ai=args.no_ai,
+                language=args.language,
+            )
         except (ResumeBundleError, ValueError, RuntimeError) as error:
             print(f"tailor failed: {error}", file=sys.stderr)
             return 1
@@ -3309,6 +3361,7 @@ COMMAND_CLASSES: dict[str, CommandClass] = {
     "brief set": CommandClass(DATABASE, path_options=("file",)),
     "description set": CommandClass(DATABASE, path_options=("file",)),
     "profile put": CommandClass(DATABASE, path_options=("file",)),
+    "profile translate-resume": CommandClass(DATABASE, path_options=("out",)),
     # Its default destination is mounted at /app/backups (spec 064).
     "backup": CommandClass(DATABASE, path_options=("dest",)),
     # The database, data/, config/, env and network only.
@@ -3494,7 +3547,7 @@ def build_parser() -> argparse.ArgumentParser:
         "put",
         help=(
             "store the track's resume framing, application profile or screening document, "
-            "or the shared resume facts or truth"
+            "or the shared resume facts, truth or Turkish translations"
         ),
     )
     profile_put.add_argument(
@@ -3502,7 +3555,8 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["resume_framing", "application_profile", "screening", *SHARED_RESUME_KINDS],
         help=(
             "the document kind; screening is a focused track's (spec 137); "
-            "resume_facts and resume_truth are shared (spec 144)"
+            "resume_facts and resume_truth are shared (spec 144), and so is "
+            "resume_turkish (spec 170)"
         ),
     )
     profile_put.add_argument(
@@ -3511,6 +3565,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="the framing as JSON, or the application profile as .md or .json",
     )
     profile_put.set_defaults(func=_cmd_profile_put)
+
+    profile_translate = profile_sub.add_parser(
+        "translate-resume",
+        help="draft the missing Turkish resume lines into a file to correct (spec 170)",
+    )
+    profile_translate.add_argument("--out", required=True, help="the draft to write; a new file")
+    profile_translate.set_defaults(func=_cmd_profile_translate_resume)
 
     profile_check = profile_sub.add_parser(
         "check", help="validate the track's resume content and its bullets' truth (spec 099)"
@@ -3570,6 +3631,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-ai",
         action="store_true",
         help="use the deterministic evidence plan only (reproducible validation)",
+    )
+    tailor.add_argument(
+        "--language",
+        choices=["en", "tr"],
+        default="en",
+        help="what the resume prints in; tr prints your approved translations (spec 170)",
     )
     tailor.set_defaults(func=_cmd_tailor)
 

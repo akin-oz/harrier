@@ -225,6 +225,12 @@ COMMAND_PLACES: dict[str, Place] = {
         "Reads a framing file from a host path the container cannot see (spec 099). "
         "For another track, put --track <slug> before profile.",
     ),
+    # Spec 170 added this after spec 096 was approved; placed on adding it.
+    "profile translate-resume": OnHost(
+        "harrier profile translate-resume --out <path>",
+        "Writes a draft of the Turkish resume to a host path the container cannot see, "
+        "for you to correct and store with profile put (spec 170).",
+    ),
     # --- terminal only ---
     "restore": TerminalOnly(
         "Replaces the live database; the case for running it is one where the operator "

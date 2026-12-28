@@ -55,13 +55,15 @@ POSTING = (
 URL = "https://jobs.example.test/interim-147"
 CANDIDATE = "Deniz Örnek"
 
-# Spec 144's commands, written out here rather than read from the code.
-SPEC_144_COMMANDS = {
+# Spec 144's commands and the one spec 170 added, written out here rather
+# than read from the code.
+OWNER_COMMANDS = {
     "tracks add",
     "tracks list",
     "profile put",
     "profile list",
     "profile check",
+    "profile translate-resume",
     "move",
 }
 
@@ -222,4 +224,4 @@ def test_tailor_and_cover_letter_without_owner_stay_local(
 
 
 def test_account_commands_are_spec_144s_again() -> None:
-    assert SPEC_144_COMMANDS == ACCOUNT_COMMANDS
+    assert OWNER_COMMANDS == ACCOUNT_COMMANDS

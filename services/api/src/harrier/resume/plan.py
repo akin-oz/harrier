@@ -38,6 +38,10 @@ HEDGE_WORDS = (
     "arguably",
 )
 
+# The one title the code writes itself, for a full-stack posting the record
+# supports.
+FULL_STACK_TITLE = "Senior Full-Stack Engineer"
+
 
 @dataclass
 class ContentPlan:
@@ -79,7 +83,7 @@ def build_presentation_title(
     requested = f"{requested_role}\n{jd_text}".lower()
     wants_full_stack = bool(re.search(r"full[-\s]?stack", requested))
     title = (
-        "Senior Full-Stack Engineer"
+        FULL_STACK_TITLE
         if wants_full_stack and is_full_stack_supported(bundle)
         else bundle.primary_identity
     )
@@ -95,17 +99,31 @@ def build_presentation_title(
 
 def build_profile(bundle: ResumeBundle, skills: list[str], as_of: date | None = None) -> str:
     """Constrained presentation prose solely from canonical facts."""
-    positioning = set(bundle.positioning_technologies)
-    profile_skills = [skill for skill in skills if skill in positioning][:4]
-    skill_phrase = _format_list(profile_skills or list(bundle.positioning_technologies[:3]))
+    skill_phrase = _format_list(profile_skill_names(bundle, skills))
     return " ".join(
         part for part in (profile_lead(bundle, skill_phrase, as_of), bundle.profile_summary) if part
     )
 
 
-def profile_lead(bundle: ResumeBundle, skill_phrase: str, as_of: date | None = None) -> str:
+def profile_skill_names(bundle: ResumeBundle, skills: list[str]) -> list[str]:
+    """The positioning technologies the profile sentence names."""
+    positioning = set(bundle.positioning_technologies)
+    named = [skill for skill in skills if skill in positioning][:4]
+    return named or list(bundle.positioning_technologies[:3])
+
+
+def profile_lead(
+    bundle: ResumeBundle,
+    skill_phrase: str,
+    as_of: date | None = None,
+    *,
+    experience: str | None = None,
+) -> str:
     """The sentences of the profile the code writes. The rest is the
-    bundle's `profile_summary`, candidate prose (persona-free engine)."""
+    bundle's `profile_summary`, candidate prose (persona-free engine).
+    `experience` stands in for the counted years (spec 170)."""
+    if experience is None:
+        experience = professional_experience_label(bundle, as_of)
     if bundle.profile_lead:
         # The track's own sentence, verbatim, in place of the derived one
         # (spec 130); the experience sentence still follows it.
@@ -115,7 +133,7 @@ def profile_lead(bundle: ResumeBundle, skill_phrase: str, as_of: date | None = N
         if bundle.experience_statement:
             statement = bundle.experience_statement.rstrip(".")
             return f"{lead} {statement[:1].upper()}{statement[1:]}."
-        return f"{lead} {professional_experience_label(bundle, as_of)} of professional experience."
+        return f"{lead} {experience} of professional experience."
     if bundle.experience_statement:
         # The operator's own wording replaces the derived phrase (spec 071 O7).
         statement = bundle.experience_statement.rstrip(".")
@@ -123,7 +141,6 @@ def profile_lead(bundle: ResumeBundle, skill_phrase: str, as_of: date | None = N
             f"{bundle.primary_identity} building user-facing web products with {skill_phrase}. "
             f"{statement[:1].upper()}{statement[1:]}."
         )
-    experience = professional_experience_label(bundle, as_of)
     return (
         f"{bundle.primary_identity} with {experience} of professional experience building "
         f"user-facing web products with {skill_phrase}."
