@@ -53,6 +53,10 @@ SCHEDULE = "schedule"
 HOSTED_KINDS = (SCHEDULE,)
 SCHEDULE_FIELDS = ("jobs", "timezone")
 
+# The `discovery` setting that keeps only postings confirmed for Türkiye
+# (spec 169).
+TURKIYE_CONFIRMED_ONLY = "turkiye_confirmed_only"
+
 
 def kinds_for(conn: Connection) -> tuple[str, ...]:
     """The kinds `conn`'s store holds: every kind, and on Postgres the
@@ -102,6 +106,21 @@ def parse_hold_until(value: str, company: str) -> date | None:
 def hold_is_active(until: date | None, today: date) -> bool:
     """Active with no date, or on and before its date (inclusive)."""
     return until is None or today <= until
+
+
+def read_confirmed_only(settings: dict[str, object]) -> bool:
+    """`turkiye_confirmed_only` from the discovery settings, off when absent.
+
+    Anything but a boolean is refused, never read as off: that would let in
+    every posting the owner asked to keep out (spec 169).
+    """
+    value = settings.get(TURKIYE_CONFIRMED_ONLY, False)
+    if not isinstance(value, bool):
+        raise ConfigError(
+            f"{DISCOVERY}.{TURKIYE_CONFIRMED_ONLY} must be true or false, "
+            f"got {type(value).__name__}"
+        )
+    return value
 
 
 def _validate_holds(items: list[object]) -> list[HoldEntry]:
@@ -229,7 +248,9 @@ def _validate(
     if kind == DISCOVERY:
         if not isinstance(value, dict):
             raise ConfigError(f"{kind} must be a JSON object, got {type(value).__name__}")
-        return cast("dict[str, object]", value)
+        settings = cast("dict[str, object]", value)
+        read_confirmed_only(settings)
+        return settings
     if not isinstance(value, list):
         raise ConfigError(f"{kind} must be a JSON list, got {type(value).__name__}")
     items = cast("list[object]", value)

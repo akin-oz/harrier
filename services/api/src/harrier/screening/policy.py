@@ -177,3 +177,24 @@ def shared_policy_version(industry: str, focused: str) -> str:
     payload = {"industry": industry, "focused": focused}
     encoded = json.dumps(payload, sort_keys=True, ensure_ascii=True)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()[:VERSION_LENGTH]
+
+
+def confirmed_only_policy_version(base: str, confirmed_only: bool) -> str:
+    """The version a discovery run records when it may keep only postings
+    confirmed for Türkiye (spec 169).
+
+    Off, it is `base` unchanged, so no stored decision moves. On, it is a
+    digest of `base` and the eligibility tables, because with the gate on
+    those tables decide too. Turning the setting on or off, or changing a
+    table while it is on, makes the decision stale and `reconsider` can
+    reopen it. The score's own version stays `policy_version`.
+    """
+    if not confirmed_only:
+        return base
+    # Imported here: the eligibility module reads the tracker package, which
+    # this module sits below.
+    from harrier.screening.eligibility import eligibility_version
+
+    payload = {"base": base, "turkiye_confirmed_only": eligibility_version()}
+    encoded = json.dumps(payload, sort_keys=True, ensure_ascii=True)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()[:VERSION_LENGTH]

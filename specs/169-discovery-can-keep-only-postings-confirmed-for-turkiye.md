@@ -28,7 +28,10 @@ boards, and it guarantees nothing about what is added.
 - `services/api/src/harrier/screening/policy.py`: the setting is part of the
   policy version.
 - `services/api/src/harrier/userconfig/`: validates the setting.
-- `apps/web/src/features/config/DiscoveryEditor.tsx`: a checkbox.
+- `services/api/src/harrier_cli/main.py`: `reconsider` compares with the
+  version a run records.
+- `apps/web/src/features/config/DiscoveryEditor.tsx`: a checkbox, styled in
+  `config.css` beside it.
 - `config/discovery.example.json`: the setting, off.
 - Tests beside each, with synthetic postings.
 
@@ -39,11 +42,18 @@ boards, and it guarantees nothing about what is added.
 The stored `discovery` configuration gains `turkiye_confirmed_only`, a
 boolean. Absent means `false`, and `false` leaves discovery exactly as it is
 today. A value that is not a boolean is refused when it is stored, and a
-stored one fails the run with a message naming the key. It is never read as
-`false`, because that would silently let every posting in.
+stored one fails the run with a message naming the key, before anything is
+fetched. It is never read as `false`, because that would silently let every
+posting in.
 
 Settings shows it as "Only add postings confirmed for Türkiye". Saving keeps
-every other key of the `discovery` value.
+every other setting of the `discovery` value. A key beginning with `_` is a
+note and is dropped, as before.
+
+Settings never turns a bad value into "off". It does not save while the value
+is neither true nor false, until the owner ticks or clears the box. It does
+not save over stored settings it could not read: those are reset to the file
+first, so no other setting is lost unseen.
 
 ### The gate
 
@@ -60,9 +70,14 @@ shared run (spec 139) applies the same gate to the focused track.
 
 ### Turning it on and off
 
-The setting is part of the policy version, so postings rejected by this gate
-can be reopened with `harrier reconsider` once it is turned off. Rows
-already in the tracker are not changed by turning it on.
+The setting is part of the policy version a run records, so postings
+rejected by this gate can be reopened with `harrier reconsider --apply` once
+it is turned off. Rows already in the tracker are not changed by turning it on.
+
+While the setting is off, the recorded version is the one recorded before
+this spec, so no stored decision becomes stale. While it is on, the version
+also covers spec 122's tables, because they now decide. The version stored
+with a score does not change either way.
 
 ### What it does not touch
 
@@ -88,27 +103,34 @@ posting. Academic runs are not gated: their region is the search entry's
 - **Few or no prospects.** Most assessed postings are not `confirmed`. A run
   that adds nothing because of this gate is a success, and its summary names
   the reason.
+- **The local file is not valid JSON.** An unreadable `config/discovery.json`
+  already reads as no settings, so the gate is off. This applies only to a
+  local install with nothing stored. The stored value is always checked.
 
 ## Acceptance criteria
 
-- [ ] With the setting absent or `false`, a run over a fixed set of postings
-      gives the same rows and counts as before (planned
-      test_the_gate_is_off_by_default).
-- [ ] With it on, only the `confirmed` posting of four, one per verdict, is
+- [x] With the setting absent or `false`, a run over a fixed set of postings
+      gives the same rows and counts as before (`test_the_gate_is_off_by_default`).
+- [x] With it on, only the `confirmed` posting of four, one per verdict, is
       added, and the other three count under `turkiye_not_confirmed`
-      (planned test_only_confirmed_postings_are_added).
-- [ ] An EU-permit posting is rejected with it on and added with it off
-      (planned test_an_eu_permit_posting_is_gated_only_when_on).
-- [ ] A shared run gates the focused track too (planned
-      test_the_gate_covers_a_focused_placement).
-- [ ] Changing the setting changes the policy version (planned
-      test_the_setting_moves_the_policy_version).
-- [ ] A value that is not a boolean is refused on write and fails a run
-      (planned test_a_non_boolean_setting_is_refused).
-- [ ] `harrier add` and an academic run ignore it (planned
-      test_manual_and_academic_adds_are_not_gated).
-- [ ] The checkbox saves the setting and keeps the other keys (planned web
-      test in `DiscoveryEditor.test.tsx`).
+      (`test_only_confirmed_postings_are_added`).
+- [x] An EU-permit posting is rejected with it on and added with it off
+      (`test_an_eu_permit_posting_is_gated_only_when_on`).
+- [x] A shared run gates the focused track too (`test_the_gate_covers_a_focused_placement`).
+- [x] Changing the setting changes the policy version (`test_the_setting_moves_the_policy_version`).
+- [x] A value that is not a boolean is refused on write and fails a run
+      (`test_a_non_boolean_setting_is_refused`).
+- [x] `harrier add` and an academic run ignore it
+      (`test_manual_adds_are_not_gated`,
+      `test_an_academic_run_ignores_the_confirmed_only_setting`).
+- [x] The checkbox saves the setting and keeps the other keys
+      (`apps/web/src/features/config/DiscoveryEditor.test.tsx`,
+      "the confirmed-only checkbox saves the setting and keeps the other keys").
+- [x] Settings does not save a value that is not a boolean as off, and does
+      not replace settings it could not read
+      (`apps/web/src/features/config/DiscoveryEditor.test.tsx`,
+      "a confirmed-only value that is not a boolean is not saved as off" and
+      "settings that could not be read are not replaced by a save").
 
 ## Proof / origin
 

@@ -99,7 +99,10 @@ rewrite. Changing any of them requires an explicit spec.
   services/api/tests/test_screening.py. EU-permit and EU-entity phrases
   ("EU work permit required", "must be based in EU", "EU-based contractor")
   are positive scoring signals, never filters: the candidate can contract
-  through an EU legal entity. An academic track's region scope is the
+  through an EU legal entity. The one exception is the owner's
+  `turkiye_confirmed_only` discovery setting (spec 169), off by default: while
+  it is on, only a posting whose Türkiye eligibility is `confirmed` is added.
+  An academic track's region scope is the
   `countries` of its search entry, applied by its source (spec 097).
 - **Nothing auto-sends.** Outreach, applications, and emails are drafted; a human
   sends them. Telegram notifications are the only outbound messages. Contact discovery
@@ -371,7 +374,10 @@ rewrite. Changing any of them requires an explicit spec.
   services/api/tests/test_screening.py. EU-permit and EU-entity phrases
   ("EU work permit required", "must be based in EU", "EU-based contractor")
   are positive scoring signals, never filters: the candidate can contract
-  through an EU legal entity. An academic track's region scope is the
+  through an EU legal entity. The one exception is the owner's
+  `turkiye_confirmed_only` discovery setting (spec 169), off by default: while
+  it is on, only a posting whose Türkiye eligibility is `confirmed` is added.
+  An academic track's region scope is the
   `countries` of its search entry, applied by its source (spec 097).
 - **Nothing auto-sends.** Outreach, applications, and emails are drafted; a human
   sends them. Telegram notifications are the only outbound messages. Contact discovery
