@@ -713,7 +713,12 @@ def test_the_workflow_reader_sees_a_run_written_either_way() -> None:
 
 
 def run_step(
-    job: str, name_part: str, env: dict[str, str], stubs: dict[str, str], tmp_path: Path
+    job: str,
+    name_part: str,
+    env: dict[str, str],
+    stubs: dict[str, str],
+    tmp_path: Path,
+    cwd: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """One workflow step's script, run under bash with stub commands first on
     PATH: what the step decides, not what it says."""
@@ -734,6 +739,7 @@ def run_step(
     return subprocess.run(
         ["bash", "-eo", "pipefail", "-c", step.run],
         env=environment,
+        cwd=cwd,
         capture_output=True,
         text=True,
         check=False,
@@ -741,6 +747,57 @@ def run_step(
 
 
 GOOD_SHA = "a" * 40
+
+# A registry holding an image list, as `docker push` leaves it: skopeo copies
+# the list, and with it the digest the deploy asks for, only with --all.
+IMAGE_LIST = "sha256:" + "1" * 64
+ONE_IMAGE = "sha256:" + "2" * 64
+SKOPEO_STUB = f"""
+if [ "$1" = inspect ]; then echo {IMAGE_LIST}; exit; fi
+copied={ONE_IMAGE}
+for argument in "$@"; do
+  if [ "$argument" = --all ]; then copied={IMAGE_LIST}; fi
+  target="$argument"
+done
+echo "$target $copied" >> "$COPIES"
+"""
+
+
+@pytest.mark.parametrize(
+    ("job", "step", "apps"),
+    [
+        ("staging", "Push the image", ["scheduler-app"]),
+        ("production", "Promote the image", ["api-app", "scheduler-app"]),
+    ],
+)
+def test_each_app_receives_the_digest_the_deploy_asks_for(
+    job: str, step: str, apps: list[str], tmp_path: Path
+) -> None:
+    """The staging deploys of 2026-12-28 stopped at the scheduler machine: the
+    push's digest named an image list, and the copy had left the list behind
+    (run 52361333837)."""
+    copies, output = tmp_path / "copies", tmp_path / "output"
+    env = {
+        "SHA": GOOD_SHA,
+        "COPIES": str(copies),
+        "GITHUB_OUTPUT": str(output),
+        "FLY_APP": "api-app",
+        "FLY_SCHEDULER_APP": "scheduler-app",
+        "FLY_STAGING_APP": "staging-app",
+        "FLY_API_TOKEN": "t",
+        "FLY_SCHEDULER_API_TOKEN": "t",
+        "FLY_STAGING_API_TOKEN": "t",
+    }
+    docker = f'if [ "$1" = push ]; then echo "tag: digest: {IMAGE_LIST} size: 856"; fi'
+    stubs = {"docker": docker, "skopeo": SKOPEO_STUB}
+    done = run_step(job, step, env, stubs, tmp_path, cwd=tmp_path)
+    assert done.returncode == 0, done.stderr
+    assert output.read_text(encoding="utf-8").strip() == f"digest={IMAGE_LIST}"
+    assert copies.read_text(encoding="utf-8").splitlines() == [
+        f"docker://registry.fly.io/{app}:{GOOD_SHA} {IMAGE_LIST}" for app in apps
+    ]
+
+
 # What the gate asks GitHub: the deployments of an environment and sha, then
 # one deployment's statuses.
 GH_STUB = """

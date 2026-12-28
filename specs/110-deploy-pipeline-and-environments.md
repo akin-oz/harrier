@@ -2056,3 +2056,18 @@ still a finding, and its passing line says what it allowed
 (`services/api/tests/test_store_deploy.py::test_check_deploy_passes_on_a_migrated_granted_store`,
 `services/api/tests/test_store_deploy.py::test_check_deploy_reads_the_data_api_roles_effective_privileges`).
 Nothing else here changes.
+
+## Note (2026-12-28): a copy keeps the digest only with `--all`
+
+The unproven copy between two Fly registries has now run, and it did not
+always keep the digest. On a runner whose Docker pushes an image list,
+`skopeo copy --preserve-digests` copies one image out of the list, so the
+scheduler app's registry never held the digest the deploy asked for, and
+four staging deploys stopped at "Move the scheduler machine to the same
+image". The API was already updated; the smoke checks and the SPA deploy did
+not run. Each copy in `deploy.yml` now passes `--all`, which copies the list
+itself. What the deploy must do is unchanged.
+`services/api/tests/test_deploy_files.py::test_each_app_receives_the_digest_the_deploy_asks_for`
+runs both jobs' copy steps against a stub that loses the list without
+`--all`. A copy with `--all` between two real Fly registries is proved only
+by the next staging deploy, and production's by its first.
