@@ -53,7 +53,11 @@ note and is dropped, as before.
 Settings never turns a bad value into "off". It does not save while the value
 is neither true nor false, until the owner ticks or clears the box. It does
 not save over stored settings it could not read: those are reset to the file
-first, so no other setting is lost unseen.
+first, so no other setting is lost unseen. If a readable value arrives after
+the page read a bad one, the page asks to be reloaded before it saves.
+
+`harrier config import` checks the setting before it stores anything, so a
+bad value refuses the whole import.
 
 ### The gate
 
@@ -129,8 +133,13 @@ posting. Academic runs are not gated: their region is the search entry's
 - [x] Settings does not save a value that is not a boolean as off, and does
       not replace settings it could not read
       (`apps/web/src/features/config/DiscoveryEditor.test.tsx`,
-      "a confirmed-only value that is not a boolean is not saved as off" and
-      "settings that could not be read are not replaced by a save").
+      "a confirmed-only value that is not a boolean is not saved as off",
+      "settings that could not be read are not replaced by a save" and
+      "a draft built from unreadable settings is not saved over a later readable value").
+- [x] A bad value in the file refuses the whole import
+      (`test_a_bad_confirmed_only_value_refuses_the_whole_import`).
+- [x] `reconsider` agrees with a gated shared run
+      (`test_reconsider_agrees_with_a_gated_shared_run`).
 
 ## Proof / origin
 

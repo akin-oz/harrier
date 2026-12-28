@@ -96,7 +96,9 @@ jobs:
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::the push printed no digest"; exit 1; }
           # The scheduler machine lives in an app of its own and pulls from
           # that app's registry. A copy keeps the digest: the same image.
-          skopeo copy --preserve-digests \
+          # The digest may name an image list, and without --all skopeo copies
+          # one image out of it and leaves the list, so the digest, behind.
+          skopeo copy --all --preserve-digests \
             --src-creds "x:$FLY_API_TOKEN" --dest-creds "x:$FLY_SCHEDULER_API_TOKEN" \
             "docker://registry.fly.io/$FLY_APP@$digest" \
             "docker://registry.fly.io/$FLY_SCHEDULER_APP:$SHA"
@@ -267,11 +269,12 @@ jobs:
           digest="$(skopeo inspect --creds "x:$FLY_STAGING_API_TOKEN" --format '{{.Digest}}' "$source_image:$SHA")"
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::staging holds no image tagged $SHA"; exit 1; }
           # A copy between registries keeps the digest: the same image staging
-          # ran, in this environment's apps.
-          skopeo copy --preserve-digests \
+          # ran, in this environment's apps. --all as in staging: the digest may
+          # name an image list.
+          skopeo copy --all --preserve-digests \
             --src-creds "x:$FLY_STAGING_API_TOKEN" --dest-creds "x:$FLY_API_TOKEN" \
             "$source_image@$digest" "docker://registry.fly.io/$FLY_APP:$SHA"
-          skopeo copy --preserve-digests \
+          skopeo copy --all --preserve-digests \
             --src-creds "x:$FLY_STAGING_API_TOKEN" --dest-creds "x:$FLY_SCHEDULER_API_TOKEN" \
             "$source_image@$digest" "docker://registry.fly.io/$FLY_SCHEDULER_APP:$SHA"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
