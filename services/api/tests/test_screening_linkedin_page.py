@@ -314,3 +314,37 @@ def test_a_posting_the_confirmed_gate_rejects_is_not_counted_unverified() -> Non
     )
     assert result.rejected_counts == {NOT_CONFIRMED_REASON: 1}
     assert result.linkedin_unverified == 0
+
+
+def test_an_office_match_skips_the_linkedin_page_check() -> None:
+    """Kept for its city with no remote evidence, and its page is not asked
+    whether it is remote. The same posting elsewhere is rejected (spec 171)."""
+    calls: list[str] = []
+
+    def verifier(url: str) -> str:
+        calls.append(url)
+        return VERDICT_NOT_REMOTE
+
+    def screen(location: str) -> Any:
+        job = build_job(
+            location=location,
+            description="Build interfaces with React and TypeScript.",
+            remote_signal="linkedin_search",
+            url="https://www.linkedin.com/jobs/view/777",
+        )
+        return screen_jobs(
+            [job],
+            candidate_cfg=candidate_cfg(),
+            hold_companies=set(),
+            indexes=TrackerIndexes(),
+            source_seen={},
+            cache_descriptions=False,
+            linkedin_page_verifier=verifier,
+            office_cities=("Izmir",),
+        )
+
+    kept = screen("Izmir, Türkiye")
+    assert len(kept.new_tracker_rows) == 1
+    assert kept.linkedin_unverified == 0
+    assert calls == []
+    assert screen("Ankara, Türkiye").rejected_counts == {"remote signal missing": 1}

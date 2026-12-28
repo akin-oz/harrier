@@ -18,7 +18,7 @@ mutates only the in-memory dedupe sets; nothing here writes the tracker
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING
@@ -36,8 +36,13 @@ from harrier.screening.linkedin import (
     page_workplace_verdict,
 )
 from harrier.screening.normalized import NormalizedJob, normalize
-from harrier.screening.policy import confirmed_only_policy_version, policy_version
+from harrier.screening.policy import (
+    confirmed_only_policy_version,
+    office_cities_policy_version,
+    policy_version,
+)
 from harrier.screening.rules import (
+    OFFICE_CITY_REASON,
     AcademicTerm,
     CandidateConfig,
     academic_match,
@@ -232,6 +237,7 @@ def screen_jobs(
     academic: AcademicGates | None = None,
     focused: FocusedGates | None = None,
     confirmed_only: bool = False,
+    office_cities: Collection[str] = (),
 ) -> ScreenResult:
     """The one screening path. The scope's kind picks the gates (spec 097):
     `academic` set runs the academic kind's gates; otherwise the industry
@@ -246,7 +252,10 @@ def screen_jobs(
 
     `confirmed_only` adds one last gate, for both kinds: only a posting whose
     rule assessment is `confirmed` is kept (spec 169). The academic gates
-    ignore it."""
+    ignore it.
+
+    `office_cities` are the cities whose hybrid and on-site postings are kept,
+    for both kinds (spec 171). The academic gates ignore them too."""
     if academic is not None:
         return _screen_academic(
             jobs, academic, source_seen, write_rejected_debug=write_rejected_debug
@@ -265,6 +274,7 @@ def screen_jobs(
 
     if policy is None:
         current_policy = confirmed_only_policy_version(current_policy, confirmed_only)
+        current_policy = office_cities_policy_version(current_policy, office_cities)
 
     def record(job: NormalizedJob, key: str, verdict: str, reason: str) -> None:
         """Recorded after the decision, never before it (spec 031).
@@ -329,7 +339,7 @@ def screen_jobs(
                 result.rejected_debug_rows.append(_build_rejected_debug_row(job, reject_reason))
             continue
 
-        remote_ok, remote_reason = remote_region_allowed(job, candidate_cfg)
+        remote_ok, remote_reason = remote_region_allowed(job, candidate_cfg, office_cities)
         if not remote_ok:
             # A slug, not the prose the gate returns. Every other gate records
             # one, and a stored reason that is a sentence cannot be grouped:
@@ -362,8 +372,10 @@ def screen_jobs(
         # and text evidence over-matches. Verified after the duplicate check
         # so a fetch is never spent on a posting already in the tracker, and
         # only for LinkedIn jobs: the other sources have no LinkedIn page.
+        # A posting kept for its city need not be remote, so its page is not
+        # asked whether it is (spec 171).
         page_unverified = False
-        if job["remote_signal"] == "linkedin_search":
+        if job["remote_signal"] == "linkedin_search" and remote_reason != OFFICE_CITY_REASON:
             # cache_descriptions is the run's one cache-write switch:
             # _run_source sets it to `not dry_run`, and a dry run must leave
             # no file behind, verdict cache included (dry-run contract in

@@ -26,8 +26,9 @@ own page does not declare it remote (spec 055).
 - `services/api/src/harrier/screening/rules.py`: the exception in the
   location gate.
 - `services/api/src/harrier/screening/pipeline.py`: the page check honours it.
-- `services/api/src/harrier/screening/focused.py` and
-  `services/api/src/harrier/tracker/store.py`: the other callers of the gate.
+- `services/api/src/harrier/screening/focused.py`,
+  `services/api/src/harrier/tracker/store.py` and
+  `services/api/src/harrier/capture.py`: the other callers of the gate.
 - `services/api/src/harrier/screening/policy.py`: the setting is part of the
   policy version.
 - `services/api/src/harrier/discovery.py`: reads the setting and passes it.
@@ -45,7 +46,7 @@ own page does not declare it remote (spec 055).
 
 The stored `discovery` configuration gains `office_cities`, a list of city
 names. Absent or empty means no city, and leaves discovery exactly as it is
-today. A value that is not a list of non-blank strings is refused when it is
+today. A value that is not a list of names, each holding a letter, is refused when it is
 stored, and a stored one fails the run with a message naming the key, before
 anything is fetched. The message never repeats the value.
 
@@ -66,12 +67,12 @@ description.
 An office match:
 
 - is not rejected for saying hybrid or on-site,
-- needs no remote evidence in its text,
+- needs no remote evidence and no preferred region in its text,
 - is not rejected by the LinkedIn page check, and its page is not fetched
   for that check.
 
-Every other gate still applies to it: hold, title, duplicate and, when the
-owner turned it on, `turkiye_confirmed_only` (spec 169). A posting that is not
+Every other gate still applies to it: hold, title, region, duplicate and, when
+the owner turned it on, `turkiye_confirmed_only` (spec 169). A posting that is not
 an office match is judged as it is today.
 
 The exception applies to the industry and focused kinds. Academic runs
@@ -91,6 +92,16 @@ The product invariant says hybrid and on-site are rejected on location
 signals. With a city chosen, an office match is the one exception. The
 invariant holds unchanged while the list is empty.
 
+### Amendment, 2026-12-28, while implementing
+
+- `services/api/src/harrier/capture.py` joins the scope. A manual add on a
+  focused track names the gate it fails, and it calls the same gate.
+- The region rule is named among the gates that still apply. A location naming
+  a chosen city in a country outside EMEA is rejected, as it is today.
+- An office match needs no preferred region in its text either. The chosen
+  city is that evidence.
+- A city name needs at least one letter, so an entry such as "-" is refused.
+
 ## Failure modes
 
 - **The location names only a district.** The posting is not an office match
@@ -103,32 +114,40 @@ invariant holds unchanged while the list is empty.
 
 ## Acceptance criteria
 
-- [ ] With the setting absent or empty, a fixed set of postings gives the same
+- [x] With the setting absent or empty, a fixed set of postings gives the same
       rows, counts and policy version as before
-      (planned test_no_office_city_changes_nothing).
-- [ ] A hybrid and an on-site posting in a chosen city are added, and the same
+      (`test_no_office_city_changes_nothing`).
+- [x] A hybrid and an on-site posting in a chosen city are added, and the same
       postings in another city are rejected
-      (planned test_office_postings_are_kept_only_in_a_chosen_city).
-- [ ] A LinkedIn posting in a chosen city with no remote evidence is added and
+      (`test_office_postings_are_kept_only_in_a_chosen_city`).
+- [x] A LinkedIn posting in a chosen city with no remote evidence is added and
       its page is not fetched for the workplace check
-      (planned test_an_office_match_skips_the_linkedin_page_check).
-- [ ] The city in the title or description alone is not a match, nor is part
-      of a longer word (planned test_only_the_location_names_the_city).
-- [ ] Turkish letters and case are ignored
-      (planned test_a_city_matches_in_either_spelling).
-- [ ] Hold, title, duplicate and `turkiye_confirmed_only` still reject an
-      office match (planned test_the_other_gates_still_apply).
-- [ ] A shared run applies it to the focused track
-      (planned test_a_focused_placement_keeps_an_office_match).
-- [ ] An academic run ignores it
-      (planned test_an_academic_run_ignores_the_office_cities).
-- [ ] `reconsider` reopens a posting rejected before its city was added
-      (planned test_reconsider_reopens_an_office_match).
-- [ ] A value that is not a list of non-blank strings is refused on write and
+      (`test_an_office_match_skips_the_linkedin_page_check`).
+- [x] The city in the title or description alone is not a match, nor is part
+      of a longer word (`test_only_the_location_names_the_city`).
+- [x] Turkish letters and case are ignored
+      (`test_a_city_matches_in_either_spelling`).
+- [x] Hold, title, duplicate, region and `turkiye_confirmed_only` still reject
+      an office match (`test_the_other_gates_still_apply`).
+- [x] A shared run applies it to the focused track
+      (`test_a_focused_placement_keeps_an_office_match`).
+- [x] An academic run ignores it
+      (`test_an_academic_run_ignores_the_office_cities`).
+- [x] `reconsider` reopens a posting rejected before its city was added
+      (`test_reconsider_reopens_an_office_match`).
+- [x] A value that is not a list of non-blank strings is refused on write and
       fails a run without printing it
-      (planned test_a_bad_office_cities_value_is_refused).
-- [ ] The Settings field saves the cities and keeps the other keys (planned web
-      test in the discovery editor's test file).
+      (`test_a_bad_office_cities_value_is_refused`).
+- [x] The Settings field saves the cities and keeps the other keys
+      (`apps/web/src/features/config/DiscoveryEditor.test.tsx`,
+      "the office cities are saved one per line and the other keys are kept").
+- [x] Settings does not save a value that is not a list of names as no city
+      (`apps/web/src/features/config/DiscoveryEditor.test.tsx`,
+      "office cities that are not a list of names are not saved as none").
+- [x] A bad value in the file refuses the whole import
+      (`test_a_bad_confirmed_only_value_refuses_the_whole_import`).
+- [x] The order, case and repetition of the cities do not change the policy
+      version (`test_the_cities_move_the_policy_version`).
 
 ## Proof / origin
 

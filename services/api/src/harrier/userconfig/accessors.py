@@ -28,6 +28,7 @@ from harrier.userconfig.store import (
     hold_is_active,
     parse_hold_until,
     read_confirmed_only,
+    read_office_cities,
     stored_list,
 )
 
@@ -74,6 +75,12 @@ def load_confirmed_only(conn: Connection | None = None) -> bool:
     """Whether discovery adds only postings confirmed for Türkiye (spec 169).
     Read from the store or the file; a value that is not a boolean raises."""
     return read_confirmed_only(load_discovery_settings(conn))
+
+
+def load_office_cities(conn: Connection | None = None) -> tuple[str, ...]:
+    """The cities whose hybrid and on-site postings discovery keeps
+    (spec 171). A value of another shape raises."""
+    return read_office_cities(load_discovery_settings(conn))
 
 
 def load_hold_companies(conn: Connection | None = None, today: date | None = None) -> set[str]:

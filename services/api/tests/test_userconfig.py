@@ -368,19 +368,18 @@ def test_import_round_trips_the_current_files(db: Connection, tmp_path: Path) ->
         fresh.close()
 
 
+@pytest.mark.parametrize("key", ["turkiye_confirmed_only", "office_cities"])
 def test_a_bad_confirmed_only_value_refuses_the_whole_import(
-    db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, key: str
 ) -> None:
     """The settings are stored last, so a refusal there would come after the
-    other kinds were replaced (spec 169)."""
+    other kinds were replaced (specs 169, 171)."""
     monkeypatch.chdir(tmp_path)
     config = tmp_path / "config"
     config.mkdir()
     (config / "feeds.txt").write_text("\n".join(EXAMPLE_FEEDS) + "\n", encoding="utf-8")
-    (config / "discovery.json").write_text(
-        json.dumps({"turkiye_confirmed_only": "true"}), encoding="utf-8"
-    )
-    with pytest.raises(ConfigError, match="turkiye_confirmed_only"):
+    (config / "discovery.json").write_text(json.dumps({key: "true"}), encoding="utf-8")
+    with pytest.raises(ConfigError, match=key):
         import_config_files(db)
     assert list_config(db) == []
 

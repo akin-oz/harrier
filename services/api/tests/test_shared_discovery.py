@@ -24,7 +24,11 @@ from harrier.db import connect
 from harrier.discovery import DiscoveryOptions, run_discovery
 from harrier.screening.config import load_candidate_config
 from harrier.screening.normalized import NormalizedJob, make_normalized_job
-from harrier.screening.policy import confirmed_only_policy_version, policy_version
+from harrier.screening.policy import (
+    confirmed_only_policy_version,
+    office_cities_policy_version,
+    policy_version,
+)
 from harrier.screening.seen import REJECTED, SeenDecision, load_seen, save_seen
 from harrier.tracker import list_jobs
 from harrier.tracker.store import (
@@ -35,7 +39,14 @@ from harrier.tracker.store import (
     other_verdicts,
 )
 from harrier.tracks import default_scope, resolve_scope
-from harrier.userconfig import DISCOVERY, TURKIYE_CONFIRMED_ONLY, ConfigError, set_config
+from harrier.userconfig import (
+    COMPANY_HOLDS,
+    DISCOVERY,
+    OFFICE_CITIES,
+    TURKIYE_CONFIRMED_ONLY,
+    ConfigError,
+    set_config,
+)
 from harrier_cli.main import main
 
 FOCUSED = "bounded"
@@ -521,3 +532,200 @@ def test_manual_adds_are_not_gated(env: Path, capsys: pytest.CaptureFixture[str]
     keep_only_confirmed()
     assert main(["add", "--company", "Silent Co", "--title", SENIOR]) == 0
     assert "Silent Co" in rows(None)
+
+
+# --- office postings in chosen cities (spec 171) ---------------------------------
+
+
+def choose_cities(*cities: str, **others: object) -> None:
+    conn = connect()
+    try:
+        set_config(conn, DISCOVERY, {OFFICE_CITIES: list(cities), **others})
+    finally:
+        conn.close()
+
+
+def at(company: str, location: str, title: str = SENIOR, description: str = FIGMA) -> NormalizedJob:
+    job = posting(company, title, description)
+    job["location"] = location
+    return job
+
+
+def office_and_remote() -> list[NormalizedJob]:
+    return [
+        at("Hybrid Co", "Hybrid, Izmir, Türkiye"),
+        at("Desk Co", "Izmir, Türkiye (On-site)"),
+        at("Elsewhere Co", "Hybrid, Ankara, Türkiye"),
+        at("Remote Co", REMOTE_EMEA),
+    ]
+
+
+@pytest.mark.parametrize("stored", [False, True])
+def test_no_office_city_changes_nothing(
+    env: Path, monkeypatch: pytest.MonkeyPatch, stored: bool
+) -> None:
+    if stored:
+        choose_cities()
+    discover(monkeypatch, office_and_remote())
+    assert set(rows(None)) == {"Remote Co"}
+    assert last_summary(env)["rejected_counts"] == {"location says hybrid/on-site": 3}
+    conn = connect()
+    try:
+        industry = policy_version(load_candidate_config(conn))
+    finally:
+        conn.close()
+    assert {entry.policy for entry in seen().values()} == {industry}
+
+
+def test_office_postings_are_kept_only_in_a_chosen_city(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    choose_cities("Izmir")
+    discover(monkeypatch, office_and_remote())
+    assert set(rows(None)) == {"Hybrid Co", "Desk Co", "Remote Co"}
+    assert last_summary(env)["rejected_counts"] == {"location says hybrid/on-site": 1}
+
+
+def test_only_the_location_names_the_city(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    choose_cities("Izmir")
+    discover(
+        monkeypatch,
+        [
+            at("Title Co", "Hybrid, Ankara", f"{SENIOR}, Izmir"),
+            at("Text Co", "Hybrid, Ankara", description=f"{FIGMA} Our head office is in Izmir."),
+            at("Longer Co", "Hybrid, Izmirli"),
+        ],
+    )
+    assert rows(None) == {}
+
+
+@pytest.mark.parametrize(
+    ("chosen", "location"),
+    [
+        ("İzmir", "Hybrid, IZMIR"),
+        ("izmir", "Hybrid, İzmir, Türkiye"),
+        ("Diyarbak\u0131r", "Hybrid, Diyarbakir"),
+        ("Diyarbakir", "On-site, DİYARBAKIR"),
+        ("  Yeni   Şehir ", "Hybrid, yeni sehir"),
+    ],
+)
+def test_a_city_matches_in_either_spelling(
+    env: Path, monkeypatch: pytest.MonkeyPatch, chosen: str, location: str
+) -> None:
+    choose_cities(chosen)
+    discover(monkeypatch, [at("Spelled Co", location)])
+    assert set(rows(None)) == {"Spelled Co"}
+
+
+def test_the_other_gates_still_apply(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hold, title, duplicate, region and the Türkiye setting each reject an
+    office match, for their own reason."""
+    choose_cities("Izmir", "Exampleton", "Athens", **{TURKIYE_CONFIRMED_ONLY: True})
+    conn = connect()
+    try:
+        set_config(conn, COMPANY_HOLDS, ["Held Co"])
+        add_job(
+            conn,
+            {"company": "Known Co", "title": SENIOR, "url": "https://jobs.example.com/known-co"},
+            scope=default_scope(conn),
+        )
+    finally:
+        conn.close()
+    discover(
+        monkeypatch,
+        [
+            at("Held Co", "Hybrid, Izmir"),
+            at("Data Co", "Hybrid, Izmir", "Data Engineer"),
+            at("Known Co", "Hybrid, Izmir"),
+            at("Unknown City Co", "Hybrid, Exampleton"),
+            at("Far Co", "Hybrid, Athens, United States"),
+            at("Kept Co", "Hybrid, Izmir"),
+        ],
+    )
+    assert set(rows(None)) == {"Known Co", "Kept Co"}
+    assert last_summary(env)["rejected_counts"] == {
+        "hold": 1,
+        "title": 1,
+        "tracker_duplicate": 1,
+        "turkiye_not_confirmed": 1,
+        "region looks non-EMEA": 1,
+    }
+
+
+def test_a_focused_placement_keeps_an_office_match(
+    shared: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The run places it, and a move or a manual add names no failed gate."""
+    choose_cities("Izmir")
+    junior = "Junior Frontend Developer"
+    discover(
+        monkeypatch,
+        [at("Near Co", "Hybrid, Izmir", junior), at("Off Co", "Hybrid, Ankara", junior)],
+    )
+    assert set(rows(FOCUSED)) == {"Near Co"}
+    job_id = rows(FOCUSED)["Near Co"]["id"]
+    capsys.readouterr()
+    assert main(["--track", FOCUSED, "move", job_id, "--to", "job"]) == 0
+    assert main(["move", job_id, "--to", FOCUSED]) == 0
+    assert "gate" not in capsys.readouterr().out
+    add = ["--track", FOCUSED, "add", "--company", "Added Co", "--title", junior]
+    assert main([*add, "--location", "Hybrid, Izmir"]) == 0
+    assert "gate=" not in rows(FOCUSED)["Added Co"]["signals"]
+
+
+def test_reconsider_reopens_an_office_match(
+    shared: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    near = at("Near Co", "Hybrid, Izmir")
+    keep_only_confirmed()
+    discover(monkeypatch, [near])
+    assert rows(None) == {}
+    choose_cities("Izmir", **{TURKIYE_CONFIRMED_ONLY: True})
+    capsys.readouterr()
+    assert main(["reconsider", "--source", "remoteok", "--apply"]) == 0
+    assert "1 cleared" in capsys.readouterr().out
+    discover(monkeypatch, [near, at("Off Co", "Hybrid, Ankara")])
+    assert "Near Co" in {**rows(None), **rows(FOCUSED)}
+    # The run and `reconsider` compute one version, or every rejection would
+    # be reopened each time.
+    assert main(["reconsider", "--source", "remoteok", "--apply"]) == 0
+    assert "nothing is eligible to clear" in capsys.readouterr().out
+
+
+def test_the_cities_move_the_policy_version() -> None:
+    assert office_cities_policy_version("base", ()) == "base"
+    one = office_cities_policy_version("base", ("Izmir",))
+    assert one not in {"base", office_cities_policy_version("base", ("Ankara",))}
+    two = office_cities_policy_version("base", ("Izmir", "Ankara"))
+    assert two == office_cities_policy_version("base", ("ankara", "İzmir", "IZMIR"))
+    assert two != one
+
+
+@pytest.mark.parametrize(
+    "bad", ["Exampleton", None, {"Exampleton": 1}, ["Exampleton", " "], [7], ["-"]]
+)
+def test_a_bad_office_cities_value_is_refused(
+    env: Path, monkeypatch: pytest.MonkeyPatch, bad: object
+) -> None:
+    conn = connect()
+    try:
+        with pytest.raises(ConfigError, match=OFFICE_CITIES) as refused:
+            set_config(conn, DISCOVERY, {OFFICE_CITIES: bad})
+    finally:
+        conn.close()
+    assert "Exampleton" not in str(refused.value)
+    store_raw_discovery({OFFICE_CITIES: bad})
+    fetched: list[str] = []
+    monkeypatch.setattr(discovery_module, "fetch_remoteok_jobs", lambda: fetched.append("remoteok"))
+    conn = connect()
+    try:
+        with pytest.raises(ConfigError, match=OFFICE_CITIES) as failed:
+            run_discovery(
+                conn,
+                default_scope(conn),
+                DiscoveryOptions(notify=False, only_sources=frozenset({"remoteok"})),
+            )
+    finally:
+        conn.close()
+    assert "Exampleton" not in str(failed.value)
+    assert fetched == []

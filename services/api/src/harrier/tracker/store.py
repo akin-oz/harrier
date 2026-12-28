@@ -678,6 +678,7 @@ def _rescore_for(conn: Connection, destination: Scope, row: Mapping[str, str]) -
     from harrier.screening.focused import failed_gate, focused_score, load_screening
     from harrier.screening.normalized import make_normalized_job
     from harrier.screening.rules import remote_region_allowed, title_allowed
+    from harrier.userconfig import load_office_cities
 
     document = None
     if destination.track.kind == "focused":
@@ -702,14 +703,14 @@ def _rescore_for(conn: Connection, destination: Scope, row: Mapping[str, str]) -
     candidate_cfg = load_candidate_config(conn)
     if document is not None:
         scored = focused_score(job, document)
-        gate = failed_gate(job, document, candidate_cfg) or ""
+        gate = failed_gate(job, document, candidate_cfg, load_office_cities(conn)) or ""
         reasons = [*scored.reasons, *([f"gate={gate}"] if gate else [])]
         return _Rescored(scored.score, reasons, scored.version, gate)
     fit = fit_score_for(job, candidate_cfg)
     if not title_allowed(job["title"], candidate_cfg):
         gate = "title"
     else:
-        allowed, reason = remote_region_allowed(job, candidate_cfg)
+        allowed, reason = remote_region_allowed(job, candidate_cfg, load_office_cities(conn))
         gate = "" if allowed else reason
     return _Rescored(fit.score, list(fit.reasons), fit.version, gate)
 
