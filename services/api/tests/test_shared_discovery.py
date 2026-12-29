@@ -690,14 +690,16 @@ def test_a_move_and_an_add_name_a_bad_office_cities_value(
     """They read the setting too, so they refuse it in words and change nothing."""
     junior = "Junior Frontend Developer"
     discover(monkeypatch, [at("Remote Co", REMOTE_EMEA, junior)])
+    # With no cached description no gate is reached, and it refuses all the same.
+    assert main(["--track", FOCUSED, "add", "--company", "Bare Co", "--title", junior]) == 0
     before = rows(FOCUSED)
-    job_id = before["Remote Co"]["id"]
     store_raw_discovery({OFFICE_CITIES: "Exampleton"})
     capsys.readouterr()
-    assert main(["--track", FOCUSED, "move", job_id, "--to", "job"]) == 2
+    for company in ("Remote Co", "Bare Co"):
+        assert main(["--track", FOCUSED, "move", before[company]["id"], "--to", "job"]) == 2
     assert main(["--track", FOCUSED, "add", "--company", "Added Co", "--title", junior]) != 0
     said = "".join(capsys.readouterr())
-    assert said.count(f"{DISCOVERY}.{OFFICE_CITIES}") == 2
+    assert said.count(f"{DISCOVERY}.{OFFICE_CITIES}") == 3
     assert "Exampleton" not in said
     assert rows(FOCUSED) == before
 

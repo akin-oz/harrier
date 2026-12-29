@@ -102,7 +102,8 @@ invariant holds unchanged while the list is empty.
   city is that evidence.
 - A city name needs at least one letter, so an entry such as "-" is refused.
 - `harrier move` and a manual add on a focused track read the setting too. A bad
-  value makes them refuse, naming the key, and nothing is written.
+  value makes them refuse, naming the key, and nothing is written. A move
+  refuses whether or not the posting has a cached description.
 
 ## Failure modes
 
