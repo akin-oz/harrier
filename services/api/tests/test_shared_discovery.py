@@ -537,6 +537,9 @@ def test_manual_adds_are_not_gated(env: Path, capsys: pytest.CaptureFixture[str]
 # --- office postings in chosen cities (spec 171) ---------------------------------
 
 
+OFFICE_REJECTION = "location says hybrid/on-site"
+
+
 def choose_cities(*cities: str, **others: object) -> None:
     conn = connect()
     try:
@@ -655,7 +658,8 @@ def test_the_other_gates_still_apply(env: Path, monkeypatch: pytest.MonkeyPatch)
 def test_a_focused_placement_keeps_an_office_match(
     shared: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The run places it, and a move or a manual add names no failed gate."""
+    """The run places it, and a move or a manual add names no failed gate.
+    With the city taken away, both moves and the add name it."""
     choose_cities("Izmir")
     junior = "Junior Frontend Developer"
     discover(
@@ -664,13 +668,40 @@ def test_a_focused_placement_keeps_an_office_match(
     )
     assert set(rows(FOCUSED)) == {"Near Co"}
     job_id = rows(FOCUSED)["Near Co"]["id"]
+
+    def moves_and_add(company: str) -> tuple[str, str, str]:
+        capsys.readouterr()
+        assert main(["--track", FOCUSED, "move", job_id, "--to", "job"]) == 0
+        to_industry = capsys.readouterr().err
+        assert main(["move", job_id, "--to", FOCUSED]) == 0
+        to_focused = capsys.readouterr().err
+        add = ["--track", FOCUSED, "add", "--company", company, "--title", junior]
+        assert main([*add, "--location", "Hybrid, Izmir"]) == 0
+        return to_industry, to_focused, rows(FOCUSED)[company]["signals"]
+
+    assert not any(OFFICE_REJECTION in text for text in moves_and_add("Added Co"))
+    choose_cities()
+    assert all(OFFICE_REJECTION in text for text in moves_and_add("Later Co"))
+
+
+def test_a_move_and_an_add_name_a_bad_office_cities_value(
+    shared: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """They read the setting too, so they refuse it in words and change nothing."""
+    junior = "Junior Frontend Developer"
+    discover(monkeypatch, [at("Remote Co", REMOTE_EMEA, junior)])
+    # With no cached description no gate is reached, and it refuses all the same.
+    assert main(["--track", FOCUSED, "add", "--company", "Bare Co", "--title", junior]) == 0
+    before = rows(FOCUSED)
+    store_raw_discovery({OFFICE_CITIES: "Exampleton"})
     capsys.readouterr()
-    assert main(["--track", FOCUSED, "move", job_id, "--to", "job"]) == 0
-    assert main(["move", job_id, "--to", FOCUSED]) == 0
-    assert "gate" not in capsys.readouterr().out
-    add = ["--track", FOCUSED, "add", "--company", "Added Co", "--title", junior]
-    assert main([*add, "--location", "Hybrid, Izmir"]) == 0
-    assert "gate=" not in rows(FOCUSED)["Added Co"]["signals"]
+    for company in ("Remote Co", "Bare Co"):
+        assert main(["--track", FOCUSED, "move", before[company]["id"], "--to", "job"]) == 2
+    assert main(["--track", FOCUSED, "add", "--company", "Added Co", "--title", junior]) != 0
+    said = "".join(capsys.readouterr())
+    assert said.count(f"{DISCOVERY}.{OFFICE_CITIES}") == 3
+    assert "Exampleton" not in said
+    assert rows(FOCUSED) == before
 
 
 def test_reconsider_reopens_an_office_match(

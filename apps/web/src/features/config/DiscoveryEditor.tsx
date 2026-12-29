@@ -56,8 +56,14 @@ function toDraft(value: unknown): DiscoveryDraft {
   };
 }
 
+// A name needs a letter, as the service asks: a blank entry shown as no city
+// would be dropped by the next save.
+function isCityName(item: unknown): item is string {
+  return typeof item === "string" && /\p{L}/u.test(item);
+}
+
 function citiesText(value: unknown): string | null {
-  if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) return null;
+  if (!Array.isArray(value) || !value.every(isCityName)) return null;
   return value.join("\n");
 }
 

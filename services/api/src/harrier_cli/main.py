@@ -2045,6 +2045,7 @@ def _cmd_move(args: argparse.Namespace) -> int:
         move_job,
     )
     from harrier.tracks import UnknownTrackError, resolve_scope
+    from harrier.userconfig import ConfigError
 
     with closing(_open_store()) as conn:
         scope = _scope(conn, args)
@@ -2056,7 +2057,7 @@ def _cmd_move(args: argparse.Namespace) -> int:
             return 2
         try:
             result = move_job(conn, scope, args.job_id, destination)
-        except MoveRefusedError as error:
+        except (ConfigError, MoveRefusedError) as error:
             print(f"harrier move: {error}", file=sys.stderr)
             return 2
         except JobNotFoundError:

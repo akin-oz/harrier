@@ -101,6 +101,9 @@ invariant holds unchanged while the list is empty.
 - An office match needs no preferred region in its text either. The chosen
   city is that evidence.
 - A city name needs at least one letter, so an entry such as "-" is refused.
+- `harrier move` and a manual add on a focused track read the setting too. A bad
+  value makes them refuse, naming the key, and nothing is written. A move
+  refuses whether or not the posting has a cached description.
 
 ## Failure modes
 
@@ -146,6 +149,11 @@ invariant holds unchanged while the list is empty.
       "office cities that are not a list of names are not saved as none").
 - [x] A bad value in the file refuses the whole import
       (`test_a_bad_confirmed_only_value_refuses_the_whole_import`).
+- [x] A move and a manual add name a bad value and change nothing
+      (`test_a_move_and_an_add_name_a_bad_office_cities_value`).
+- [x] Settings does not show or save a blank entry as no city
+      (`apps/web/src/features/config/DiscoveryEditor.test.tsx`,
+      "a blank office city is not shown and saved as no city").
 - [x] The order, case and repetition of the cities do not change the policy
       version (`test_the_cities_move_the_policy_version`).
 
