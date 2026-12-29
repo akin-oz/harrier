@@ -245,6 +245,14 @@ test("clearing the office cities removes the setting", async () => {
   });
 });
 
+test("a blank office city is not shown and saved as no city", async () => {
+  const calls = saving();
+  renderDiscovery({ ...FROM_FILE, value: { office_cities: ["  "] } });
+  await userEvent.setup().click(screen.getByRole("button", { name: "Save discovery settings" }));
+  expect(screen.getByText(/not a list of names/)).toBeDefined();
+  expect(calls.some((call) => call.method === "PUT")).toBe(false);
+});
+
 test("office cities that are not a list of names are not saved as none", async () => {
   const calls = saving();
   renderDiscovery({

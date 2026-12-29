@@ -31,7 +31,7 @@ from harrier.screening.normalized import make_normalized_job, normalize
 from harrier.screening.pipeline import build_tracker_row
 from harrier.tracker import DuplicateJobError, add_job
 from harrier.tracks import Scope
-from harrier.userconfig import load_office_cities
+from harrier.userconfig import ConfigError, load_office_cities
 
 logger = logging.getLogger(__name__)
 
@@ -122,7 +122,12 @@ def add_captured_job(
         # gates say, as on the industry track; a failed gate is named.
         focused = focused_score(job, document)
         reasons = list(focused.reasons)
-        gate = failed_gate(job, document, candidate_cfg, load_office_cities(conn))
+        try:
+            office_cities = load_office_cities(conn)
+        except ConfigError as error:
+            # A value a run would refuse too (spec 171). Said, not raised.
+            return CaptureResult(status="invalid", message=str(error))
+        gate = failed_gate(job, document, candidate_cfg, office_cities)
         if gate is not None:
             reasons.append(f"gate={gate}")
         row = build_tracker_row(job, focused.score, reasons, focused.version)
